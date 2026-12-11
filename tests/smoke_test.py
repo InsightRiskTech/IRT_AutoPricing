@@ -175,7 +175,7 @@ def main():
         if Path("/usr/bin/google-chrome").exists():
             kw["executable_path"] = "/usr/bin/google-chrome"
         browser = p.chromium.launch(**kw)
-        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page = browser.new_page(viewport={"width": 1280, "height": 900}, accept_downloads=True)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.route("https://api.monday.com/v2", handle)
@@ -234,6 +234,21 @@ def main():
         assert DOCS["1001"][-1] in page.inner_text("#pdfBox") or "rev # 1" in page.inner_text("#pdfBox")
         assert "Proposal regenerated" in calls["updates"][-1]
         shot(page, "2c-proposal")
+
+        # Email submitter: saves the PDF with a clear name, opens an Outlook draft, then logs the send.
+        page.context.route("https://outlook.office.com/**", lambda r: r.fulfill(status=200, body="outlook"))
+        with page.expect_download() as dl, page.context.expect_page() as pop:
+            page.click("#pvEmail")
+        assert dl.value.suggested_filename == "Insight Risk Proposal - Example Tower rev 1.pdf", dl.value.suggested_filename
+        draft = pop.value.url
+        assert "to=pm%40zurich.com" in draft and "Updated%20proposal%3A%20Example%20Tower%20(rev%201)" in draft, draft
+        assert "Hi%20Pat" in draft, draft
+        pop.value.close()
+        assert "Draft opened for pm@zurich.com" in page.inner_text("#pdfBox .sendnote")
+        page.click("#pvSent")
+        page.wait_for_selector("text=Logged on the monday item")
+        assert "Proposal rev 1 sent to pm@zurich.com" in calls["updates"][-1] and "by Tester" in calls["updates"][-1], calls["updates"][-1]
+        shot(page, "2d-sent")
         page.click("#pvClose")
         page.click("#viewPdf")
         page.wait_for_selector("#pdfBox iframe")
