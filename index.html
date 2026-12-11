@@ -54,6 +54,14 @@ input.changed,select.changed,textarea.changed{background:var(--chg);border-color
 #stick .picker{padding-top:4px}
 #head h2{margin:6px 0 8px}
 #head .facts{margin:10px 0 0}
+#head .ver{display:inline-block;margin-left:8px;padding:2px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line);font:500 13px/1.6 Roboto,sans-serif;color:var(--ink);vertical-align:middle}
+.headnotes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:10px;align-items:start}
+.headnotes .banner{margin:0 0 6px;padding:7px 12px;font-size:14px}
+.headnotes .ok{color:var(--mute);font-size:13px;padding:4px 0}
+.headnotes label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
+.headnotes textarea{min-height:62px;max-height:140px;font-size:14px}
+.savebar .why{flex:1 1 320px;max-width:520px}
+@media(max-width:800px){.headnotes{grid-template-columns:1fr}}
 
 /* Review: details on the left, pricing on the right. On wide screens the review area fills the
    window once the brand header scrolls away, and each column scrolls on its own. */
@@ -190,6 +198,7 @@ td .sub{display:block;font-size:12px;color:var(--mute)}
 
   <div class="savebar" id="savebar" hidden>
     <span class="count" id="saveCount"></span>
+    <input type="text" class="why" id="why" placeholder="Why? (optional, added to Internal Notes with the changes)" aria-label="Reason for these changes">
     <button class="btn" id="discard" type="button">Discard changes</button>
     <button class="btn pri" id="save" type="button">Save to monday</button>
   </div>
@@ -261,7 +270,8 @@ const LAYOUT = {
     { label: "Valve deploy", id: "formula_mm9wtn2y" },
   ],
   warnings: "formula_mm9mtz7y",
-  notes: "formula_mm9y6fyk",
+  notes: "formula_mm9y6fyk",          // c_Pricing Notes
+  internalNotes: "long_text_mm9yft5x", // Internal Notes: the team's why-we-changed-it log
   details: [
     { section: "Account", fields: [
       { label: "Submitter name", id: "name", edit: "text", note: "This is the item name on monday" },
@@ -292,7 +302,8 @@ const LAYOUT = {
       { label: "Gross square footage", id: "numberegu6ec8p", edit: "number" },
     ]},
     { section: "Notes and files", fields: [
-      { label: "Project description", id: "long_textnk4z5xu8", edit: "longtext" },
+      { label: "Project description", id: "long_textnk4z5xu8", edit: "longtext", note: "From the submitter" },
+      { label: "Internal description", id: "long_text_mm9yetw8", edit: "longtext", note: "Our own description of the project" },
       { label: "Additional instructions", id: "long_textc1i7s6na", edit: "longtext" },
       { label: "Insurance requirements or protective measures", id: "filefwwyuc1m", note: "Add or remove files on monday" },
       { label: "Plans and schedules", id: "filepdghdkcy", note: "monday column is titled \"Insurance Requirements\"" },
@@ -532,6 +543,7 @@ const LABELS = (() => {
   for (const r of LAYOUT.rates) m[r.id] = r.label;
   for (const s of LAYOUT.details) for (const f of s.fields) m[f.id] = f.label;
   m.numeric_mm8z5rak = "Site visit modifier";
+  m[LAYOUT.internalNotes] = "Internal notes";
   m.numeric_mm9v6hsz = "Deploy days modifier";
   return m;
 })();
@@ -652,7 +664,7 @@ async function refreshList() {
 }
 
 function pricingIds() {
-  const ids = [LAYOUT.warnings, LAYOUT.notes];
+  const ids = [LAYOUT.warnings, LAYOUT.notes, LAYOUT.internalNotes, "numeric_mm9qf7dn"];
   for (const o of LAYOUT.options) ids.push(o.total, o.mod, o.ext, o.extMod);
   for (const a of LAYOUT.addOns) ids.push(a.total, a.mod);
   for (const e of LAYOUT.equipment) ids.push(e.count, e.mod);
@@ -661,6 +673,20 @@ function pricingIds() {
   return ids.filter(Boolean);
 }
 function detailIds() { return LAYOUT.details.flatMap((s) => s.fields.map((f) => f.id)); }
+
+// Latest proposal PDF (for the version chip). Runs in the background.
+async function loadPdfInfo(id) {
+  S.pdf = undefined;
+  try {
+    const ids = await docAssetIds(id);
+    S.pdf = ids.length ? await assetInfo(ids[ids.length - 1]) : null;
+  } catch (e) {
+    S.pdf = null;
+  }
+  // Update only the chip, so typing in Internal notes isn't interrupted.
+  const chip = $("#verChip");
+  if (S.current && S.current.id === id && chip) chip.outerHTML = versionChip();
+}
 
 async function openProject(id) {
   if (!id) { S.current = null; render(); writeHash(); return; }
@@ -677,6 +703,7 @@ async function openProject(id) {
     if (!S.cols) S.cols = await loadColumns();
     S.current = await loadProject(id, S.cols, [...pricingIds(), ...detailIds()]);
     store.set("last", id);
+    loadPdfInfo(id);
     say("");
   } catch (e) {
     S.current = null;
@@ -730,6 +757,33 @@ function wasLine(id) {
 }
 
 // Project name, option prices and key facts. Shown on Pricing and Project Details.
+// "Version 2 · PDF Dec 11, 1:56 PM" next to the project name.
+function versionChip() {
+  const v = val("numeric_mm9qf7dn").text;
+  let pdf = "";
+  if (S.pdf === undefined) pdf = " · checking PDF…";
+  else if (!S.pdf) pdf = " · no PDF yet";
+  else pdf = " · PDF " + new Date(S.pdf.created_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return `<span class="ver" id="verChip" title="ver # on monday, and when the latest proposal PDF was made">Version ${esc(v || "—")}${esc(pdf)}</span>`;
+}
+
+// Warnings, pricing notes and the team's internal notes, pinned under the prices.
+function headNotes() {
+  const w = val(LAYOUT.warnings).text.trim();
+  const n = val(LAYOUT.notes).text.trim();
+  const id = LAYOUT.internalNotes;
+  const edited = id in S.edits;
+  const v = edited ? S.edits[id].value : val(id).raw;
+  return `<div class="headnotes">
+    <div>
+      ${w ? `<div class="banner warn" role="alert">⚠ ${esc(w)}</div>` : `<div class="ok">No warnings.</div>`}
+      ${n ? `<div class="banner note">${esc(n)}</div>` : ""}
+    </div>
+    <label>Internal notes (team only; what we changed and why)
+      <textarea data-col="${id}" data-edit="longtext" class="${edited ? "changed" : ""}" placeholder="e.g. Added 4 sensors for the rooftop mechanical room per GC walk-through">${esc(v)}</textarea></label>
+  </div>`;
+}
+
 function renderHead() {
   const el = $("#head");
   if (!S.current) { el.innerHTML = ""; return; }
@@ -754,16 +808,15 @@ function renderHead() {
 
   const proj = val("short_text436da0pu").text || "(no project name)";
   el.innerHTML = `
-    <h2>${esc(proj)} <span class="mute" style="font-size:15px;font-weight:400">· ${esc(S.current.name)} · #${esc(S.current.id)}</span></h2>
+    <h2>${esc(proj)} <span class="mute" style="font-size:15px;font-weight:400">· ${esc(S.current.name)} · #${esc(S.current.id)}</span>${versionChip()}</h2>
     <div class="cards">${cards}</div>
-    <div class="facts">${facts}</div>`;
+    <div class="facts">${facts}</div>
+    ${headNotes()}`;
 }
 
 function renderPricing() {
   const el = $("#pricing");
   if (!S.current) return empty(el);
-  const w = val(LAYOUT.warnings).text.trim();
-  const n = val(LAYOUT.notes).text.trim();
 
   const addOns = LAYOUT.addOns.map((a) => `
     <tr><td>${esc(a.label)}</td>
@@ -779,8 +832,6 @@ function renderPricing() {
     <label>${esc(r.label)}<span class="unit">${r.unit === "$" ? "<span>$</span>" : ""}${numInput(r.id, { label: r.label, placeholder: r.placeholder })}${r.unit === "%" ? "<span>%</span>" : ""}</span></label>`).join("");
 
   el.innerHTML = `
-    ${w ? `<div class="banner warn" role="alert">⚠ ${esc(w)}</div>` : ""}
-    ${n ? `<div class="banner note">${esc(n)}</div>` : ""}
 
     <h2>Add-ons</h2>
     <table><thead><tr><th>Add-on</th><th class="num">Price</th><th>Modifier ($)</th></tr></thead><tbody>${addOns}</tbody></table>
@@ -876,6 +927,8 @@ function updateSaveBar() {
   $("#saveCount").textContent = n === 1 ? "1 unsaved change" : `${n} unsaved changes`;
 }
 
+function short(t, n = 80) { t = String(t); return t.length > n ? t.slice(0, n - 1) + "…" : t; }
+
 function describe(v) {
   if (v == null || v === "" || (Array.isArray(v) && !v.length)) return "(blank)";
   if (Array.isArray(v)) return v.join(", ");
@@ -888,7 +941,21 @@ async function save() {
   try {
     for (const [id, { edit, value }] of Object.entries(S.edits)) {
       changes[id] = toMonday(edit, value, { ...(S.cols[id] || { id }), id, title: title(id) });
-      log.push(`${title(id)}: ${describe(val(id).raw)} → ${describe(value)}`);
+      if (id === LAYOUT.internalNotes) continue;   // the notes themselves aren't logged as a change
+      log.push(`${title(id)}: ${short(describe(val(id).raw))} → ${short(describe(value))}`);
+    }
+    // "Why?" goes into Internal Notes as a dated line with the changes it explains.
+    const why = $("#why").value.trim();
+    if (why) {
+      const id = LAYOUT.internalNotes;
+      const cur = id in S.edits ? S.edits[id].value : val(id).raw;
+      const who = me && me.name ? me.name : "unknown";
+      const day = new Date().toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+      const line = `${day}, ${who}: ${why}${log.length ? " [" + log.join("; ") + "]" : ""}`;
+      changes[id] = { text: (cur ? String(cur).replace(/\s+$/, "") + "\n" : "") + line };
+      log.push(`Internal notes: added "${short(why)}"`);
+    } else if (LAYOUT.internalNotes in S.edits) {
+      log.push("Internal notes: edited");
     }
   } catch (e) {
     say(e.message, true);
@@ -916,6 +983,7 @@ async function save() {
     logNote = " The change log update couldn't be posted.";
   }
   S.edits = {};
+  $("#why").value = "";
   try {
     S.current = await loadProject(id, S.cols, [...pricingIds(), ...detailIds()]);
     S.before = before;
@@ -1090,7 +1158,11 @@ async function regenerate() {
       return;
     }
     say(`Proposal regenerated (version ${rev + 1}). Review it before sending.`);
-    await showPdf(await assetInfo(found), `Proposal, version ${rev + 1}`, rev + 1);
+    const fa = await assetInfo(found);
+    S.pdf = fa;
+    const chip = $("#verChip");
+    if (chip) chip.outerHTML = versionChip();
+    await showPdf(fa, `Proposal, version ${rev + 1}`, rev + 1);
   } catch (e) {
     say("Couldn't regenerate the proposal. " + errText(e), true);
   } finally {

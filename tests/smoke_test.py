@@ -67,6 +67,7 @@ P1 = {
     "filefwwyuc1m": "https://files.example.com/resource/Builders%20Risk%20Endorsement.pdf",
     "filepdghdkcy": "", "location4l0b5kts": "100 Main St, Boston, MA", "numeric_mm9qf7dn": "0",
     "color_mm8jsdva": "Ready to Do", "long_text_mm9k6rz6": "",
+    "long_text_mm9yft5x": "Dec 1: priced off schedule v2.", "long_text_mm9yetw8": "", "numeric_mm9qf7dn": "1",
     "numeric_mm9mbpg3": "", "numeric_mm9m5vmm": "35", "numeric_mm9p3vs1": "33", "numeric_mm9p8yrj": "60",
     "numeric_mm9p1dx9": "1100",
     "formula_mm8ysr9a": "8852", "formula_mm8yh79w": "15920", "formula_mm8yca57": "22388",
@@ -135,7 +136,7 @@ def answer(body):
         if (vals.get("color_mm8jsdva") or {}).get("label") == "Ready to Do":
             DOCS[v["i"]].append(str(600 + len(DOCS[v["i"]])))   # DocuGen makes a new PDF
         for k, x in vals.items():
-            item[k] = x if isinstance(x, str) else (x or {}).get("label") or (x or {}).get("date") or ""
+            item[k] = x if isinstance(x, str) else (x or {}).get("label") or (x or {}).get("date") or (x or {}).get("text") or ""
         # Pretend monday recalculated: a sensor modifier of +4 adds $600 to every option.
         if "numeric_mm8yr2de" in vals:
             for k in ("formula_mm8ysr9a", "formula_mm8yh79w", "formula_mm8yca57"):
@@ -190,8 +191,11 @@ def main():
         page.goto(PAGE + "#review=1001")
         page.wait_for_selector(".card .big")
         assert page.inner_text(".card .big") == "$8,852", page.inner_text(".card .big")
-        assert "Tax Rate is blank" in page.inner_text(".banner.warn")
-        assert "5% discount applied for Zurich" in page.inner_text(".banner.note")
+        assert "Tax Rate is blank" in page.inner_text("#head .banner.warn")
+        assert "5% discount applied for Zurich" in page.inner_text("#head .banner.note")
+        page.wait_for_selector("#verChip:has-text('PDF')")
+        assert "Version 1" in page.inner_text("#verChip"), page.inner_text("#verChip")
+        assert page.input_value('#head textarea[data-col="long_text_mm9yft5x"]') == "Dec 1: priced off schedule v2."
         assert calls["formula_batches"] and max(calls["formula_batches"]) <= 5, calls["formula_batches"]
         shot(page, "1-pricing")
 
@@ -199,9 +203,15 @@ def main():
         page.fill('input[data-col="numeric_mm8yr2de"]', "4")
         page.fill('input[data-col="numeric_mm9mbpg3"]', "6.25")
         assert "2 unsaved changes" in page.inner_text("#saveCount")
+        page.fill("#why", "GC asked for rooftop coverage")
         page.click("#save")
-        page.wait_for_selector("text=Saved 2 changes")
-        assert calls["mutations"][-1] == {"numeric_mm8yr2de": "4", "numeric_mm9mbpg3": "6.25"}, calls["mutations"]
+        page.wait_for_selector("text=Saved 3 changes")
+        m = calls["mutations"][-1]
+        assert m["numeric_mm8yr2de"] == "4" and m["numeric_mm9mbpg3"] == "6.25", m
+        notes = m["long_text_mm9yft5x"]["text"]
+        assert notes.startswith("Dec 1: priced off schedule v2.\n") and "Tester: GC asked for rooftop coverage [Leak sensors modifier: (blank) → 4; Tax rate: (blank) → 6.25]" in notes, notes
+        assert page.input_value("#why") == ""
+        assert "GC asked for rooftop coverage" in page.input_value('#head textarea[data-col="long_text_mm9yft5x"]')
         assert "Changed in IRT Auto-Pricing" in calls["updates"][-1]
         assert "Leak sensors modifier: (blank) → 4" in calls["updates"][-1], calls["updates"][-1]
         assert page.inner_text(".card .big") == "$9,452"
@@ -229,9 +239,9 @@ def main():
         page.wait_for_selector("#pdfBox #pvOpen", timeout=20000)
         new = calls["mutations"][n:]
         assert new[0] == {"color_mm8jsdva": {"label": "In Progress"}}, new
-        assert new[1] == {"color_mm8jsdva": {"label": "Ready to Do"}, "numeric_mm9qf7dn": "1"}, new
+        assert new[1] == {"color_mm8jsdva": {"label": "Ready to Do"}, "numeric_mm9qf7dn": "2"}, new
         assert len(new) == 2, new   # status was already Ready to Do, so nothing to restore
-        assert "version 1" in page.inner_text("#pdfBox")
+        assert "version 2" in page.inner_text("#pdfBox")
         assert page.get_attribute("#pvOpen", "href") == S3.format(DOCS["1001"][-1])
         assert "Proposal regenerated" in calls["updates"][-1]
         shot(page, "2c-proposal")
@@ -241,18 +251,19 @@ def main():
         with page.context.expect_page() as pop:
             page.click("#pvEmail")
         draft = pop.value.url
-        assert "to=pm%40zurich.com" in draft and "Updated%20proposal%3A%20Example%20Tower%20(version%201)" in draft, draft
+        assert "to=pm%40zurich.com" in draft and "Updated%20proposal%3A%20Example%20Tower%20(version%202)" in draft, draft
         assert "Hi%20Pat" in draft, draft
         pop.value.close()
         assert "Draft opened for pm@zurich.com" in page.inner_text("#pdfBox .sendnote")
         page.click("#pvSent")
         page.wait_for_selector("text=Logged on the monday item")
-        assert "Proposal version 1 sent to pm@zurich.com" in calls["updates"][-1] and "by Tester" in calls["updates"][-1], calls["updates"][-1]
+        assert "Proposal version 2 sent to pm@zurich.com" in calls["updates"][-1] and "by Tester" in calls["updates"][-1], calls["updates"][-1]
         shot(page, "2d-sent")
         page.click("#pvClose")
         page.click("#viewPdf")
         page.wait_for_selector("#pdfBox #pvOpen")
-        assert "Latest proposal, version 1" in page.inner_text("#pdfBox")
+        assert "Latest proposal, version 2" in page.inner_text("#pdfBox")
+        assert "Version 2" in page.inner_text("#verChip")
         page.keyboard.press("Escape")
         page.wait_for_selector("#pdfBox", state="detached")
 
