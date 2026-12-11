@@ -1,0 +1,236 @@
+"""Smoke test for index.html against a fake monday.com API.
+
+Runs the real page in headless Chrome, answers every call to api.monday.com
+with made-up data, and checks the three tabs, formula batching and saving.
+
+    pip install playwright && python -m playwright install chromium   (or use system Chrome)
+    python tests/smoke_test.py [--shots DIR]
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+PAGE = (ROOT / "index.html").as_uri()
+SHOTS = Path(sys.argv[sys.argv.index("--shots") + 1]) if "--shots" in sys.argv else None
+BOARD = "18431174611"
+
+# ---- fake board -----------------------------------------------------------
+
+def col_type(cid):
+    if cid.startswith("formula_"):
+        return "formula"
+    if cid.startswith(("numeric_", "number")):
+        return "numbers"
+    if cid.startswith("date"):
+        return "date"
+    if cid.startswith("single_select") or cid.startswith("color_"):
+        return "status"
+    if cid.startswith("multi_select"):
+        return "dropdown"
+    if cid.startswith("long_text"):
+        return "long_text"
+    if cid.startswith("email"):
+        return "email"
+    if cid.startswith("file"):
+        return "file"
+    if cid.startswith("location"):
+        return "location"
+    return "text"
+
+
+def status_settings(labels):
+    return json.dumps({"labels": {str(i): l for i, l in enumerate(labels)},
+                       "labels_positions_v2": {str(i): i for i in range(len(labels))}})
+
+
+SETTINGS = {
+    "single_selectgsa9ht1": status_settings(["New", "Renovation", "Addition"]),
+    "single_selectqe2ro5q": status_settings(["Apartment", "Condo", "Office", "Hotel"]),
+    "single_select34nvm7x": status_settings(["Fire Resistive", "Wood Frame", "Other"]),
+    "color_mm8jsdva": status_settings(["Complete", "Blocked", "Proposal Ready"]),
+    "multi_selectlzklrpij": json.dumps({"labels": [{"id": i, "name": n} for i, n in enumerate(
+        ["Water", "Rate-of-Rise", "Non-camera Motion Detection", "CCTV"])]}),
+}
+
+# Values for project 1 (a 5% partner, like the Vox test line).
+P1 = {
+    "short_text436da0pu": "Example Tower", "emailogysr7qp": "pm@zurich.com",
+    "multi_selectlzklrpij": "Water, CCTV", "formula_mm95n2tx": "zurich",
+    "dategq49i71s": "2026-03-01", "date3vsq03am": "2028-06-30", "datescch7fn8": "", "datewmgfsjlr": "",
+    "number72wp1ls1": "1", "single_select34nvm7x": "Wood Frame", "single_selectqe2ro5q": "Apartment",
+    "single_selectgsa9ht1": "New", "numberwsmwegv1": "6", "numberoka11bhf": "1", "numberegu6ec8p": "120000",
+    "long_textnk4z5xu8": "Six-storey wood frame over podium.", "long_textc1i7s6na": "",
+    "filefwwyuc1m": "https://files.example.com/resource/Builders%20Risk%20Endorsement.pdf",
+    "filepdghdkcy": "", "location4l0b5kts": "100 Main St, Boston, MA", "numeric_mm9qf7dn": "0",
+    "color_mm8jsdva": "", "long_text_mm9k6rz6": "",
+    "numeric_mm9mbpg3": "", "numeric_mm9m5vmm": "35", "numeric_mm9p3vs1": "33", "numeric_mm9p8yrj": "60",
+    "numeric_mm9p1dx9": "1100",
+    "formula_mm8ysr9a": "8852", "formula_mm8yh79w": "15920", "formula_mm8yca57": "22388",
+    "formula_mm8ywzbj": "814", "formula_mm8yzxj9": "925", "formula_mm8y1xxn": "1036",
+    "formula_mm8ye832": "2050", "formula_mm8ykb65": "167", "formula_mm8yt1t0": "1855", "formula_mm8yvsge": "120",
+    "formula_mm8ypfft": "3012", "formula_mm8ykw4m": "290", "formula_mm9qrhvb": "2203",
+    "formula_mm8yawe1": "28", "formula_mm8y643y": "5", "formula_mm8yzbnj": "2", "formula_mm8y31cc": "1",
+    "formula_mm8z6xrm": "1", "formula_mm9qz124": "2", "formula_mm8ytgm9": "15", "formula_mm8yfzr3": "13",
+    "formula_mm8yn5sa": "1", "formula_mm8y9h2s": "2", "formula_mm9vd03y": "11", "formula_mm9v583e": "15",
+    "formula_mm8yx6wm": "Medium", "formula_mm8y88h8": "18000", "formula_mm9p792q": "5",
+    "formula_mm9whw0t": "Jul 26, 2027", "formula_mm9wtn2y": "Mar 9, 2027",
+    "formula_mm9mtz7y": "Tax Rate is blank. ",
+    "formula_mm9y6fyk": "5% discount applied for Zurich (pm@zurich.com). ",
+}
+ITEMS = {
+    "1001": {"name": "Pat Example", "created_at": "2026-12-10T15:00:00Z", "values": P1},
+    "1002": {"name": "Lisa Test", "created_at": "2026-12-09T15:00:00Z",
+             "values": {"short_text436da0pu": "Test Park Hotel", "emailogysr7qp": "lisa@insightrisktec.com",
+                        "formula_mm8yx6wm": "Large"}},
+}
+ALL_COLS = sorted(set(re.findall(r'"((?:formula|numeric|number|date|single_select|multi_select|long_text|email|file|location|short_text|color)[a-z0-9_]*)"',
+                                 (ROOT / "index.html").read_text())))
+
+calls = {"formula_batches": [], "mutations": [], "updates": []}
+
+
+def cv(cid, text):
+    t = col_type(cid)
+    out = {"id": cid, "type": t, "text": text, "value": None}
+    if t == "formula":
+        out = {"id": cid, "type": t, "display_value": text}
+    elif t == "date" and text:
+        out["value"] = json.dumps({"date": text})
+    elif t == "email" and text:
+        out["value"] = json.dumps({"email": text, "text": text})
+    elif t == "long_text":
+        out["value"] = json.dumps({"text": text})
+    return out
+
+
+def answer(body):
+    q, v = body["query"], body.get("variables", {})
+    if "me {" in q:
+        return {"me": {"id": "1", "name": "Tester"}}
+    if "columns" in q:
+        return {"boards": [{"columns": [{"id": c, "title": c, "type": col_type(c), "settings_str": SETTINGS.get(c, "{}")}
+                                        for c in ALL_COLS]}]}
+    if "items_page" in q:
+        return {"boards": [{"items_page": {"cursor": None, "items": [
+            {"id": k, "name": it["name"], "created_at": it["created_at"], "group": {"title": "NEW"},
+             "column_values": [cv(c, it["values"].get(c, "")) for c in v["c"]]} for k, it in ITEMS.items()]}}]}
+    if "change_multiple_column_values" in q:
+        vals = json.loads(v["v"])
+        calls["mutations"].append(vals)
+        item = ITEMS[v["i"]]["values"]
+        for k, x in vals.items():
+            item[k] = x if isinstance(x, str) else (x or {}).get("label") or (x or {}).get("date") or ""
+        # Pretend monday recalculated: a sensor modifier of +4 adds $600 to every option.
+        if "numeric_mm8yr2de" in vals:
+            for k in ("formula_mm8ysr9a", "formula_mm8yh79w", "formula_mm8yca57"):
+                item[k] = str(int(item[k]) + 600)
+            item["formula_mm8yawe1"] = "32"
+        return {"change_multiple_column_values": {"id": v["i"]}}
+    if "create_update" in q:
+        calls["updates"].append(v["t"])
+        return {"create_update": {"id": "9"}}
+    if "items(ids" in q:
+        it = ITEMS[v["i"][0]]
+        if "board { id }" in q:
+            return {"items": [{"id": v["i"][0], "name": it["name"], "created_at": it["created_at"],
+                               "updated_at": it["created_at"], "board": {"id": BOARD}, "group": {"title": "NEW"},
+                               "column_values": [cv(c, it["values"].get(c, "")) for c in v["c"]]}]}
+        calls["formula_batches"].append(len(v["c"]))
+        return {"items": [{"column_values": [cv(c, it["values"].get(c, "")) for c in v["c"]]}]}
+    raise AssertionError("unexpected query: " + q[:120])
+
+
+def handle(route):
+    body = json.loads(route.request.post_data)
+    assert route.request.headers.get("authorization") == "test-token"
+    route.fulfill(status=200, content_type="application/json", body=json.dumps({"data": answer(body)}))
+
+
+def shot(page, name):
+    if SHOTS:
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(SHOTS / f"{name}.png"), full_page=True)
+
+
+def main():
+    with sync_playwright() as p:
+        kw = {}
+        if Path("/usr/bin/google-chrome").exists():
+            kw["executable_path"] = "/usr/bin/google-chrome"
+        browser = p.chromium.launch(**kw)
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route("https://api.monday.com/v2", handle)
+        page.route("https://forms.monday.com/**", lambda r: r.fulfill(status=200, content_type="text/html",
+                                                                        body="<h1 style='font-family:sans-serif'>monday form</h1>"))
+        page.route("https://fonts.googleapis.com/**", lambda r: r.fulfill(status=200, body=""))
+        page.add_init_script("localStorage.setItem('irt.monday.token','test-token')")
+
+        page.goto(PAGE + "#pricing=1001")
+        page.wait_for_selector(".card .big")
+        assert page.inner_text(".card .big") == "$8,852", page.inner_text(".card .big")
+        assert "Tax Rate is blank" in page.inner_text(".banner.warn")
+        assert "5% discount applied for Zurich" in page.inner_text(".banner.note")
+        assert calls["formula_batches"] and max(calls["formula_batches"]) <= 5, calls["formula_batches"]
+        shot(page, "1-pricing")
+
+        # Edit the sensor modifier and the tax rate, then save.
+        page.fill('input[data-col="numeric_mm8yr2de"]', "4")
+        page.fill('input[data-col="numeric_mm9mbpg3"]', "6.25")
+        assert "2 unsaved changes" in page.inner_text("#saveCount")
+        page.click("#save")
+        page.wait_for_selector("text=Saved 2 changes")
+        assert calls["mutations"][-1] == {"numeric_mm8yr2de": "4", "numeric_mm9mbpg3": "6.25"}, calls["mutations"]
+        assert "Changed in IRT Auto-Pricing" in calls["updates"][-1]
+        assert "Leak sensors modifier: (blank) → 4" in calls["updates"][-1], calls["updates"][-1]
+        assert page.inner_text(".card .big") == "$9,452"
+        assert "was $8,852" in page.inner_text(".card")
+        shot(page, "2-after-save")
+
+        # Details tab: change a status and a date.
+        page.click("#tab-details")
+        page.select_option('select[data-col="single_selectgsa9ht1"]', "Renovation")
+        page.fill('input[data-col="datescch7fn8"]', "2027-05-01")
+        page.uncheck('[data-col="multi_selectlzklrpij"] input[value="CCTV"]')
+        shot(page, "3-details-editing")
+        page.click("#save")
+        page.wait_for_selector("text=Saved 3 changes")
+        assert calls["mutations"][-1] == {
+            "single_selectgsa9ht1": {"label": "Renovation"},
+            "datescch7fn8": {"date": "2027-05-01"},
+            "multi_selectlzklrpij": {"labels": ["Water"]},
+        }, calls["mutations"][-1]
+        assert "Builders Risk Endorsement.pdf" in page.inner_text("#details")
+
+        # Bad email is refused before anything is sent.
+        n = len(calls["mutations"])
+        page.fill('input[data-col="emailogysr7qp"]', "not-an-email")
+        page.click("#save")
+        page.wait_for_selector("#msg.err")
+        assert "Submitter email" in page.inner_text("#msg"), page.inner_text("#msg")
+        assert len(calls["mutations"]) == n
+
+        # New Project tab shows the form.
+        page.click("#discard")
+        page.click("#tab-new")
+        page.wait_for_selector("#formFrame[src*='forms.monday.com']")
+        assert page.is_hidden("#pickerWrap")
+        shot(page, "4-new-project")
+
+        # Phone width.
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.click("#tab-pricing")
+        shot(page, "5-phone")
+
+        assert not errors, errors
+        browser.close()
+    print("OK: formula batches", calls["formula_batches"], "| saves", len(calls["mutations"]))
+
+
+if __name__ == "__main__":
+    main()
