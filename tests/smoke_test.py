@@ -52,6 +52,7 @@ SETTINGS = {
     "single_selectqe2ro5q": status_settings(["Apartment", "Condo", "Office", "Hotel"]),
     "single_select34nvm7x": status_settings(["Fire Resistive", "Wood Frame", "Other"]),
     "color_mm8jsdva": status_settings(["Complete", "Blocked", "Proposal Ready", "Ready to Do", "In Progress"]),
+    "color_mm9yhv48": status_settings(["New - Not Sent", "New - Sent", "Reviewed - Sent", "Added to Accounts", "Archived"]),
     "multi_selectlzklrpij": json.dumps({"labels": [{"id": i, "name": n} for i, n in enumerate(
         ["Water", "Rate-of-Rise", "Non-camera Motion Detection", "CCTV"])]}),
 }
@@ -67,6 +68,7 @@ P1 = {
     "filefwwyuc1m": "https://files.example.com/resource/Builders%20Risk%20Endorsement.pdf",
     "filepdghdkcy": "", "location4l0b5kts": "100 Main St, Boston, MA", "numeric_mm9qf7dn": "0",
     "color_mm8jsdva": "Ready to Do", "long_text_mm9k6rz6": "",
+    "color_mm9yhv48": "New - Not Sent", "formula_mm9yx0nk": "Zurich",
     "long_text_mm9yft5x": "Dec 1: priced off schedule v2.", "long_text_mm9yetw8": "", "numeric_mm9qf7dn": "1",
     "numeric_mm9mbpg3": "", "numeric_mm9m5vmm": "35", "numeric_mm9p3vs1": "33", "numeric_mm9p8yrj": "60",
     "numeric_mm9p1dx9": "1100",
@@ -86,13 +88,15 @@ ITEMS = {
     "1001": {"name": "Pat Example", "created_at": "2026-12-10T15:00:00Z", "values": P1},
     "1002": {"name": "Lisa Test", "created_at": "2026-12-09T15:00:00Z",
              "values": {"short_text436da0pu": "Test Park Hotel", "emailogysr7qp": "lisa@insightrisktec.com",
-                        "formula_mm8yx6wm": "Large"}},
+                        "formula_mm8yx6wm": "Large", "color_mm9yhv48": "New - Not Sent"}},
+    "1003": {"name": "Old Test", "created_at": "2026-10-01T15:00:00Z",
+             "values": {"short_text436da0pu": "Old Archived Job", "color_mm9yhv48": "Archived"}},
 }
 ALL_COLS = sorted(set(re.findall(r'"((?:formula|numeric|number|date|single_select|multi_select|long_text|email|file|location|short_text|color)[a-z0-9_]*)"',
                                  (ROOT / "index.html").read_text())))
 
 calls = {"formula_batches": [], "mutations": [], "updates": []}
-DOCS = {"1001": ["501"], "1002": []}   # DocuGen PDFs in the DocuGENtest column
+DOCS = {"1001": ["501"], "1002": [], "1003": []}   # DocuGen PDFs in the DocuGENtest column
 S3 = "https://files-monday-com.s3.amazonaws.com/19386829/resources/{}/Auto-Quoter%20Form.pdf?response-content-disposition=attachment"
 PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj "
        b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF")
@@ -195,6 +199,14 @@ def main():
         assert "5% discount applied for Zurich" in page.inner_text("#head .banner.note")
         page.wait_for_selector("#verChip:has-text('PDF')")
         assert "Version 1" in page.inner_text("#verChip"), page.inner_text("#verChip")
+        assert page.inner_text("#head .stage") == "New - Not Sent"
+        assert "Template: Zurich" in page.inner_text("#head .facts")
+        assert page.is_enabled("#markSent") and page.is_disabled("#moveAccounts")
+        opts = page.inner_text("#project")
+        assert "Old Archived Job" not in opts and "Test Park Hotel" in opts, opts
+        page.check("#showArchived")
+        assert "Old Archived Job" in page.inner_text("#project")
+        page.uncheck("#showArchived")
         assert page.input_value('#head textarea[data-col="long_text_mm9yft5x"]') == "Dec 1: priced off schedule v2."
         assert calls["formula_batches"] and max(calls["formula_batches"]) <= 5, calls["formula_batches"]
         shot(page, "1-pricing")
@@ -256,10 +268,18 @@ def main():
         pop.value.close()
         assert "Draft opened for pm@zurich.com" in page.inner_text("#pdfBox .sendnote")
         page.click("#pvSent")
-        page.wait_for_selector("text=Logged on the monday item")
-        assert "Proposal version 2 sent to pm@zurich.com" in calls["updates"][-1] and "by Tester" in calls["updates"][-1], calls["updates"][-1]
+        page.wait_for_selector("text=Stage is now")
+        assert calls["mutations"][-1] == {"color_mm9yhv48": {"label": "Reviewed - Sent"}}, calls["mutations"][-1]
+        assert "Proposal version 2 reviewed and sent to pm@zurich.com" in calls["updates"][-1] and "by Tester" in calls["updates"][-1], calls["updates"][-1]
         shot(page, "2d-sent")
         page.click("#pvClose")
+        assert page.inner_text("#head .stage") == "Reviewed - Sent"
+        assert page.is_disabled("#markSent") and page.is_enabled("#moveAccounts")
+        page.click("#moveAccounts")
+        page.wait_for_selector("#head .stage:has-text('Added to Accounts')")
+        assert calls["mutations"][-1] == {"color_mm9yhv48": {"label": "Added to Accounts"}}, calls["mutations"][-1]
+        assert page.is_disabled("#moveAccounts")
+        shot(page, "2e-accounts")
         page.click("#viewPdf")
         page.wait_for_selector("#pdfBox #pvOpen")
         assert "Latest proposal, version 2" in page.inner_text("#pdfBox")
