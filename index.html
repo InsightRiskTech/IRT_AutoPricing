@@ -49,6 +49,13 @@ input.changed,select.changed,textarea.changed{background:var(--chg);border-color
 .picker .grow{flex:1 1 320px}
 .picker .s{flex:0 1 220px}
 
+/* project header: picker, name, price cards and facts stay at the top while scrolling */
+#stick{position:sticky;top:0;z-index:4;background:var(--bg);margin:0 calc(-1 * max(4vw,16px));padding:0 max(4vw,16px) 10px;border-bottom:1px solid var(--line);box-shadow:0 6px 12px -10px rgba(0,0,0,.25)}
+#stick .picker{padding-top:10px}
+#head h2{margin:6px 0 8px}
+#head .facts{margin:10px 0 0}
+@media(max-width:800px),(max-height:700px){#stick{position:static;box-shadow:none;border-bottom:0}}
+
 /* status line */
 #msg{margin:10px 0;padding:10px 14px;border-radius:8px;background:var(--soft)}
 #msg.err{background:var(--hotbg);color:var(--hot)}
@@ -130,11 +137,14 @@ td .sub{display:block;font-size:12px;color:var(--mute)}
     <div class="formwrap"><iframe id="formFrame" title="IoT Loss Prevention Technology Auto Quoter form" loading="lazy"></iframe></div>
   </section>
 
+  <div id="stick">
   <div id="pickerWrap" class="picker">
     <label class="s">Search projects<input type="search" id="search" placeholder="Name, email or ID" autocomplete="off"></label>
     <label class="grow">Project<select id="project"><option value="">Loading projects…</option></select></label>
     <button class="btn" id="refreshList" type="button">Refresh list</button>
     <a class="btn" id="openMonday" target="_blank" rel="noopener" hidden>Open in monday</a>
+  </div>
+  <div id="head"></div>
   </div>
 
   <section id="pane-pricing" role="tabpanel" aria-labelledby="tab-pricing">
@@ -569,7 +579,7 @@ function setTab(tab) {
   $("#pane-new").hidden = tab !== "new";
   $("#pane-pricing").hidden = tab !== "pricing";
   $("#pane-details").hidden = tab !== "details";
-  $("#pickerWrap").hidden = tab === "new";
+  $("#stick").hidden = tab === "new";
   if (tab === "new" && !$("#formFrame").src) $("#formFrame").src = FORM_URL;
   updateSaveBar();
   writeHash();
@@ -654,6 +664,7 @@ function render() {
     link.hidden = false;
     link.href = `https://${ACCOUNT}.monday.com/boards/${BOARD_ID}/pulses/${S.current.id}`;
   } else link.hidden = true;
+  renderHead();
   renderPricing();
   renderDetails();
   updateSaveBar();
@@ -680,12 +691,10 @@ function wasLine(id) {
   return `<span class="was">was ${money(a)} (${d > 0 ? "+" : "−"}${money(Math.abs(d)).replace(/^−/, "")})</span>`;
 }
 
-function renderPricing() {
-  const el = $("#pricing");
-  if (!S.current) return empty(el);
-  const w = val(LAYOUT.warnings).text.trim();
-  const n = val(LAYOUT.notes).text.trim();
-
+// Project name, option prices and key facts. Shown on Pricing and Project Details.
+function renderHead() {
+  const el = $("#head");
+  if (!S.current) { el.innerHTML = ""; return; }
   const cards = LAYOUT.options.map((o) => `
     <div class="card">
       <h3>${esc(o.label)}</h3>
@@ -705,6 +714,19 @@ function renderPricing() {
     return `<span>${esc(f.label)}: <b>${shown}</b></span>`;
   }).join("");
 
+  const proj = val("short_text436da0pu").text || "(no project name)";
+  el.innerHTML = `
+    <h2>${esc(proj)} <span class="mute" style="font-size:15px;font-weight:400">· ${esc(S.current.name)} · #${esc(S.current.id)}</span></h2>
+    <div class="cards">${cards}</div>
+    <div class="facts">${facts}</div>`;
+}
+
+function renderPricing() {
+  const el = $("#pricing");
+  if (!S.current) return empty(el);
+  const w = val(LAYOUT.warnings).text.trim();
+  const n = val(LAYOUT.notes).text.trim();
+
   const addOns = LAYOUT.addOns.map((a) => `
     <tr><td>${esc(a.label)}</td>
       <td class="num">${money(val(a.total).text)}${wasLine(a.total)}</td>
@@ -718,11 +740,7 @@ function renderPricing() {
   const rates = LAYOUT.rates.map((r) => `
     <label>${esc(r.label)}<span class="unit">${r.unit === "$" ? "<span>$</span>" : ""}${numInput(r.id, { label: r.label, placeholder: r.placeholder })}${r.unit === "%" ? "<span>%</span>" : ""}</span></label>`).join("");
 
-  const proj = val("short_text436da0pu").text || "(no project name)";
   el.innerHTML = `
-    <h2 style="margin-top:8px">${esc(proj)} <span class="mute" style="font-size:15px;font-weight:400">· ${esc(S.current.name)} · #${esc(S.current.id)}</span></h2>
-    <div class="cards">${cards}</div>
-    <div class="facts">${facts}</div>
     ${w ? `<div class="banner warn" role="alert">⚠ ${esc(w)}</div>` : ""}
     ${n ? `<div class="banner note">${esc(n)}</div>` : ""}
 

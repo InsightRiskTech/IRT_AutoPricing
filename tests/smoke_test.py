@@ -192,6 +192,15 @@ def main():
         assert "was $8,852" in page.inner_text(".card")
         shot(page, "2-after-save")
 
+        # The project header stays at the top while scrolling.
+        page.mouse.wheel(0, 1500)
+        page.wait_for_timeout(200)
+        top = page.eval_on_selector("#head .cards", "e => e.getBoundingClientRect().top")
+        assert 0 <= top < 200, top
+        if SHOTS:
+            page.screenshot(path=str(SHOTS / "2b-scrolled.png"))
+        page.mouse.wheel(0, -3000)
+
         # Details tab: change a status and a date.
         page.click("#tab-details")
         page.select_option('select[data-col="single_selectgsa9ht1"]', "Renovation")
