@@ -231,7 +231,7 @@ def main():
         assert new[0] == {"color_mm8jsdva": {"label": "In Progress"}}, new
         assert new[1] == {"color_mm8jsdva": {"label": "Ready to Do"}, "numeric_mm9qf7dn": "1"}, new
         assert len(new) == 2, new   # status was already Ready to Do, so nothing to restore
-        assert DOCS["1001"][-1] in page.inner_text("#pdfBox") or "rev # 1" in page.inner_text("#pdfBox")
+        assert DOCS["1001"][-1] in page.inner_text("#pdfBox") or "version 1" in page.inner_text("#pdfBox")
         assert "Proposal regenerated" in calls["updates"][-1]
         shot(page, "2c-proposal")
 
@@ -239,15 +239,15 @@ def main():
         page.context.route("https://outlook.office.com/**", lambda r: r.fulfill(status=200, body="outlook"))
         with page.expect_download() as dl, page.context.expect_page() as pop:
             page.click("#pvEmail")
-        assert dl.value.suggested_filename == "Insight Risk Proposal - Example Tower rev 1.pdf", dl.value.suggested_filename
+        assert dl.value.suggested_filename == "Insight Risk Proposal - Example Tower v1.pdf", dl.value.suggested_filename
         draft = pop.value.url
-        assert "to=pm%40zurich.com" in draft and "Updated%20proposal%3A%20Example%20Tower%20(rev%201)" in draft, draft
+        assert "to=pm%40zurich.com" in draft and "Updated%20proposal%3A%20Example%20Tower%20(version%201)" in draft, draft
         assert "Hi%20Pat" in draft, draft
         pop.value.close()
         assert "Draft opened for pm@zurich.com" in page.inner_text("#pdfBox .sendnote")
         page.click("#pvSent")
         page.wait_for_selector("text=Logged on the monday item")
-        assert "Proposal rev 1 sent to pm@zurich.com" in calls["updates"][-1] and "by Tester" in calls["updates"][-1], calls["updates"][-1]
+        assert "Proposal version 1 sent to pm@zurich.com" in calls["updates"][-1] and "by Tester" in calls["updates"][-1], calls["updates"][-1]
         shot(page, "2d-sent")
         page.click("#pvClose")
         page.click("#viewPdf")

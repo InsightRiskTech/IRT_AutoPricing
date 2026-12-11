@@ -266,7 +266,7 @@ const LAYOUT = {
       { label: "Email domain", id: "formula_mm95n2tx" },
       { label: "Proposal ID", id: "pulse_id_mm8zw9jd" },
       { label: "Submitted", id: "pulse_log_mm8z4428" },
-      { label: "Revision #", id: "numeric_mm9qf7dn", edit: "number" },
+      { label: "Version #", id: "numeric_mm9qf7dn", edit: "number", note: "New projects start at 1; each regenerate adds 1" },
       { label: "Status", id: "color_mm8jsdva", edit: "status" },
     ]},
     { section: "Project", fields: [
@@ -948,7 +948,7 @@ function submitterEmail() {
 
 function pdfFileName(rev) {
   const proj = (val("short_text436da0pu").text || S.current.name || "Project").replace(/[^\p{L}\p{N} ._-]+/gu, "").trim();
-  return `Insight Risk Proposal - ${proj}${rev != null ? " rev " + rev : ""}.pdf`;
+  return `Insight Risk Proposal - ${proj}${rev != null ? " v" + rev : ""}.pdf`;
 }
 
 // Save the PDF, open an Outlook draft to the submitter, then offer "Mark as sent".
@@ -957,7 +957,7 @@ function emailSubmitter(asset, rev, w) {
   const proj = val("short_text436da0pu").text || "your project";
   const first = String(S.current.name || "").trim().split(/\s+/)[0] || "there";
   const file = pdfFileName(rev);
-  const subject = `Updated proposal: ${proj}${rev != null ? " (rev " + rev + ")" : ""}`;
+  const subject = `Updated proposal: ${proj}${rev != null ? " (version " + rev + ")" : ""}`;
   const body = `Hi ${first},\n\nAttached is the updated Insight Risk proposal for ${proj}. Let me know if you have any questions.\n\nThanks,`;
 
   // 1. Save the PDF so it can be attached.
@@ -987,7 +987,7 @@ function emailSubmitter(asset, rev, w) {
     e.target.disabled = true;
     try {
       const who = me && me.name ? ` by ${me.name}` : "";
-      await postUpdate(S.current.id, `<p><b>Proposal${rev != null ? " rev " + rev : ""} sent to ${esc(to)}</b>${esc(who)} (${esc(new Date().toLocaleString())}).</p>`);
+      await postUpdate(S.current.id, `<p><b>Proposal${rev != null ? " version " + rev : ""} sent to ${esc(to)}</b>${esc(who)} (${esc(new Date().toLocaleString())}).</p>`);
       n.querySelector("span").innerHTML = `Logged on the monday item: proposal sent to <b>${esc(to)}</b>.`;
       e.target.remove();
     } catch (er) {
@@ -1064,7 +1064,7 @@ async function viewLatest() {
     if (!ids.length) { say("This project has no proposal PDF yet. Use Regenerate proposal to make one."); return; }
     const a = await assetInfo(ids[ids.length - 1]);
     say("");
-    await showPdf(a, "Latest proposal", Number(val(REV_COL).text) || 0);
+    await showPdf(a, `Latest proposal, version ${Number(val(REV_COL).text) || 1}`, Number(val(REV_COL).text) || 1);
   } catch (e) {
     say(errText(e), true);
   }
@@ -1080,7 +1080,7 @@ async function regenerate() {
   const id = S.current.id;
   const rev = Number(val(REV_COL).text) || 0;
   const proj = val("short_text436da0pu").text || S.current.name;
-  if (!confirm(`Regenerate the proposal for ${proj}?\n\nDocuGen will build a new PDF from the current prices, and rev # goes from ${rev} to ${rev + 1}.`)) return;
+  if (!confirm(`Regenerate the proposal for ${proj}?\n\nDocuGen will build a new PDF from the current prices, and the version goes from ${rev} to ${rev + 1}.`)) return;
 
   const btn = $("#regen");
   btn.disabled = true;
@@ -1091,7 +1091,7 @@ async function regenerate() {
     if (orig === GEN_STATUS) await saveColumns(id, { [STATUS_COL]: { label: STEP_STATUS } });
     await saveColumns(id, { [STATUS_COL]: { label: GEN_STATUS }, [REV_COL]: String(rev + 1) });
     try {
-      await postUpdate(id, `<p><b>Proposal regenerated from IRT Auto-Pricing</b> (rev # ${rev + 1})</p>`);
+      await postUpdate(id, `<p><b>Proposal regenerated from IRT Auto-Pricing</b> (version ${rev + 1})</p>`);
     } catch (e) { /* the change log is a nice-to-have */ }
 
     // Wait for DocuGen to add the new PDF (usually well under a minute).
@@ -1114,8 +1114,8 @@ async function regenerate() {
       say("DocuGen hasn't added the PDF yet. Give it a minute, then press View latest proposal.", true);
       return;
     }
-    say(`Proposal regenerated (rev # ${rev + 1}). Review it below before sending.`);
-    await showPdf(await assetInfo(found), `Proposal, rev # ${rev + 1}`, rev + 1);
+    say(`Proposal regenerated (version ${rev + 1}). Review it below before sending.`);
+    await showPdf(await assetInfo(found), `Proposal, version ${rev + 1}`, rev + 1);
   } catch (e) {
     say("Couldn't regenerate the proposal. " + errText(e), true);
   } finally {
