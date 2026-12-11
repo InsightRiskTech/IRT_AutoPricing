@@ -51,7 +51,7 @@ SETTINGS = {
     "single_selectgsa9ht1": status_settings(["New", "Renovation", "Addition"]),
     "single_selectqe2ro5q": status_settings(["Apartment", "Condo", "Office", "Hotel"]),
     "single_select34nvm7x": status_settings(["Fire Resistive", "Wood Frame", "Other"]),
-    "color_mm8jsdva": status_settings(["Complete", "Blocked", "Proposal Ready"]),
+    "color_mm8jsdva": status_settings(["Complete", "Blocked", "Proposal Ready", "Ready to Do", "In Progress"]),
     "multi_selectlzklrpij": json.dumps({"labels": [{"id": i, "name": n} for i, n in enumerate(
         ["Water", "Rate-of-Rise", "Non-camera Motion Detection", "CCTV"])]}),
 }
@@ -66,7 +66,7 @@ P1 = {
     "long_textnk4z5xu8": "Six-storey wood frame over podium.", "long_textc1i7s6na": "",
     "filefwwyuc1m": "https://files.example.com/resource/Builders%20Risk%20Endorsement.pdf",
     "filepdghdkcy": "", "location4l0b5kts": "100 Main St, Boston, MA", "numeric_mm9qf7dn": "0",
-    "color_mm8jsdva": "", "long_text_mm9k6rz6": "",
+    "color_mm8jsdva": "Ready to Do", "long_text_mm9k6rz6": "",
     "numeric_mm9mbpg3": "", "numeric_mm9m5vmm": "35", "numeric_mm9p3vs1": "33", "numeric_mm9p8yrj": "60",
     "numeric_mm9p1dx9": "1100",
     "formula_mm8ysr9a": "8852", "formula_mm8yh79w": "15920", "formula_mm8yca57": "22388",
@@ -91,9 +91,16 @@ ALL_COLS = sorted(set(re.findall(r'"((?:formula|numeric|number|date|single_selec
                                  (ROOT / "index.html").read_text())))
 
 calls = {"formula_batches": [], "mutations": [], "updates": []}
+DOCS = {"1001": ["501"], "1002": []}   # DocuGen PDFs in the DocuGENtest column
+S3 = "https://files-monday-com.s3.amazonaws.com/19386829/resources/{}/Auto-Quoter%20Form.pdf?response-content-disposition=attachment"
+PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj "
+       b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF")
 
 
-def cv(cid, text):
+def cv(cid, text, item_id=None):
+    if cid == "file_mm8j4g1":
+        files = [{"name": "Auto-Quoter Form.pdf", "assetId": int(a), "fileType": "ASSET"} for a in DOCS.get(item_id, [])]
+        return {"id": cid, "type": "file", "text": "", "value": json.dumps({"files": files}) if files else None}
     t = col_type(cid)
     out = {"id": cid, "type": t, "text": text, "value": None}
     if t == "formula":
@@ -118,10 +125,15 @@ def answer(body):
         return {"boards": [{"items_page": {"cursor": None, "items": [
             {"id": k, "name": it["name"], "created_at": it["created_at"], "group": {"title": "NEW"},
              "column_values": [cv(c, it["values"].get(c, "")) for c in v["c"]]} for k, it in ITEMS.items()]}}]}
+    if "assets(ids" in q:
+        return {"assets": [{"id": a, "name": "Auto-Quoter Form.pdf", "public_url": S3.format(a),
+                            "created_at": "2026-12-11T18:00:00Z"} for a in v["a"]]}
     if "change_multiple_column_values" in q:
         vals = json.loads(v["v"])
         calls["mutations"].append(vals)
         item = ITEMS[v["i"]]["values"]
+        if (vals.get("color_mm8jsdva") or {}).get("label") == "Ready to Do":
+            DOCS[v["i"]].append(str(600 + len(DOCS[v["i"]])))   # DocuGen makes a new PDF
         for k, x in vals.items():
             item[k] = x if isinstance(x, str) else (x or {}).get("label") or (x or {}).get("date") or ""
         # Pretend monday recalculated: a sensor modifier of +4 adds $600 to every option.
@@ -139,8 +151,9 @@ def answer(body):
             return {"items": [{"id": v["i"][0], "name": it["name"], "created_at": it["created_at"],
                                "updated_at": it["created_at"], "board": {"id": BOARD}, "group": {"title": "NEW"},
                                "column_values": [cv(c, it["values"].get(c, "")) for c in v["c"]]}]}
-        calls["formula_batches"].append(len(v["c"]))
-        return {"items": [{"column_values": [cv(c, it["values"].get(c, "")) for c in v["c"]]}]}
+        if v["c"] != ["file_mm8j4g1"]:
+            calls["formula_batches"].append(len(v["c"]))
+        return {"items": [{"column_values": [cv(c, it["values"].get(c, ""), v["i"][0]) for c in v["c"]]}]}
     raise AssertionError("unexpected query: " + q[:120])
 
 
@@ -169,7 +182,10 @@ def main():
         page.route("https://forms.monday.com/**", lambda r: r.fulfill(status=200, content_type="text/html",
                                                                         body="<h1 style='font-family:sans-serif'>monday form</h1>"))
         page.route("https://fonts.googleapis.com/**", lambda r: r.fulfill(status=200, body=""))
-        page.add_init_script("localStorage.setItem('irt.monday.token','test-token')")
+        page.route("https://files-monday-com.s3.amazonaws.com/**", lambda r: r.fulfill(
+            status=200, body=PDF, headers={"Content-Type": "application/pdf", "Access-Control-Allow-Origin": "*"}))
+        page.on("dialog", lambda d: d.accept())
+        page.add_init_script("try{localStorage.setItem('irt.monday.token','test-token')}catch(e){}")
 
         page.goto(PAGE + "#review=1001")
         page.wait_for_selector(".card .big")
@@ -206,7 +222,26 @@ def main():
         if SHOTS:
             page.screenshot(path=str(SHOTS / "2b-split-scrolled.png"))
 
-        # Details tab: change a status and a date.
+        # Regenerate the proposal: Status flips to In Progress and back to Ready to Do, rev # goes up,
+        # and the new PDF is shown.
+        n = len(calls["mutations"])
+        page.click("#regen")
+        page.wait_for_selector("#pdfBox iframe", timeout=20000)
+        new = calls["mutations"][n:]
+        assert new[0] == {"color_mm8jsdva": {"label": "In Progress"}}, new
+        assert new[1] == {"color_mm8jsdva": {"label": "Ready to Do"}, "numeric_mm9qf7dn": "1"}, new
+        assert len(new) == 2, new   # status was already Ready to Do, so nothing to restore
+        assert DOCS["1001"][-1] in page.inner_text("#pdfBox") or "rev # 1" in page.inner_text("#pdfBox")
+        assert "Proposal regenerated" in calls["updates"][-1]
+        shot(page, "2c-proposal")
+        page.click("#pvClose")
+        page.click("#viewPdf")
+        page.wait_for_selector("#pdfBox iframe")
+        assert "Latest proposal" in page.inner_text("#pdfBox")
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#pdfBox", state="detached")
+
+        # Details: change a status and a date.
         page.select_option('select[data-col="single_selectgsa9ht1"]', "Renovation")
         page.fill('input[data-col="datescch7fn8"]', "2027-05-01")
         page.uncheck('[data-col="multi_selectlzklrpij"] input[value="CCTV"]')

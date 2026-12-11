@@ -120,6 +120,14 @@ td .sub{display:block;font-size:12px;color:var(--mute)}
 .formwrap{display:flex;justify-content:center;padding:16px 0}
 .formwrap iframe{border:0;width:100%;max-width:760px;height:1100px;box-shadow:5px 5px 56px 0 rgba(0,0,0,.25);background:#fff;border-radius:6px}
 
+/* proposal preview */
+#pdfBox{position:fixed;inset:0;background:rgba(28,34,46,.6);display:flex;align-items:center;justify-content:center;z-index:40;padding:16px}
+#pdfBox .pv{background:var(--card);border-radius:12px;width:min(1100px,100%);height:min(92vh,1200px);display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+#pdfBox .pvh{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+#pdfBox .pvh h2{margin:0;font-size:18px;margin-right:auto}
+#pdfBox iframe{flex:1;border:0;width:100%;background:#525659;border-radius:0 0 12px 12px}
+#pdfBox .pvmsg{padding:24px}
+.btn.gen{border-color:var(--blue)}
 #tokenBox{position:fixed;inset:0;background:rgba(28,34,46,.55);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
 #tokenBox .tb-card{background:var(--card);border-radius:12px;max-width:520px;width:100%;padding:20px 22px;box-shadow:0 10px 40px rgba(0,0,0,.25)}
 #tokenBox h2{margin:0 0 8px}
@@ -157,6 +165,8 @@ td .sub{display:block;font-size:12px;color:var(--mute)}
     <label class="grow">Project<select id="project"><option value="">Loading projects…</option></select></label>
     <button class="btn" id="refreshList" type="button">Refresh list</button>
     <a class="btn" id="openMonday" target="_blank" rel="noopener" hidden>Open in monday</a>
+    <button class="btn" id="viewPdf" type="button" hidden>View latest proposal</button>
+    <button class="btn pri gen" id="regen" type="button" hidden>Regenerate proposal</button>
   </div>
   <div id="head"></div>
   </div>
@@ -678,8 +688,14 @@ function render() {
   const link = $("#openMonday");
   if (S.current) {
     link.hidden = false;
+    $("#viewPdf").hidden = false;
+    $("#regen").hidden = false;
     link.href = `https://${ACCOUNT}.monday.com/boards/${BOARD_ID}/pulses/${S.current.id}`;
-  } else link.hidden = true;
+  } else {
+    link.hidden = true;
+    $("#viewPdf").hidden = true;
+    $("#regen").hidden = true;
+  }
   renderHead();
   renderPricing();
   renderDetails();
@@ -908,6 +924,138 @@ async function save() {
   if (p && S.current) { p.name = S.current.name; Object.assign(p.values, S.current.values); fillPicker(); }
 }
 
+/* ======================================================================
+   Proposal PDF (DocuGen)
+   monday's API can't press the GenDocNew button, so the page uses the board's
+   automation "When Status changes to Ready to Do, generate document using
+   DocuGen" (same DocuGen view as the button). DocuGen adds the PDF to the
+   DocuGENtest file column.
+   ====================================================================== */
+const DOC_COL = "file_mm8j4g1";
+const STATUS_COL = "color_mm8jsdva";
+const GEN_STATUS = "Ready to Do";
+const STEP_STATUS = "In Progress";   // used for a moment when Status is already "Ready to Do"
+const REV_COL = "numeric_mm9qf7dn";
+let pdfUrl = null;
+
+async function docAssetIds(itemId) {
+  const d = await gql(`query ($i: [ID!], $c: [String!]) { items(ids: $i) { column_values(ids: $c) { id value } } }`, { i: [itemId], c: [DOC_COL] });
+  const cv = d.items[0] && d.items[0].column_values[0];
+  const v = parseJson(cv && cv.value);
+  return ((v && v.files) || []).filter((f) => f.assetId).map((f) => String(f.assetId));
+}
+
+async function assetInfo(assetId) {
+  const d = await gql(`query ($a: [ID!]!) { assets(ids: $a) { id name public_url created_at } }`, { a: [assetId] });
+  return d.assets && d.assets[0];
+}
+
+function closePdf() {
+  const b = $("#pdfBox");
+  if (b) b.remove();
+  if (pdfUrl) { URL.revokeObjectURL(pdfUrl); pdfUrl = null; }
+}
+
+// Show a PDF in a window over the page. The monday file link is a download link,
+// so the page loads the file itself and shows it; if the browser blocks that,
+// it offers the download and the monday item instead.
+async function showPdf(asset, heading) {
+  closePdf();
+  const w = document.createElement("div");
+  w.id = "pdfBox";
+  const when = asset.created_at ? new Date(asset.created_at).toLocaleString() : "";
+  const mondayLink = `https://${ACCOUNT}.monday.com/boards/${BOARD_ID}/pulses/${S.current.id}`;
+  w.innerHTML = `<div class="pv" role="dialog" aria-modal="true" aria-labelledby="pvH">
+    <div class="pvh"><h2 id="pvH">${esc(heading)} <span class="mute" style="font-size:13px;font-weight:400">${esc(asset.name || "")}${when ? " · " + esc(when) : ""}</span></h2>
+      <a class="btn" href="${esc(asset.public_url)}" target="_blank" rel="noopener">Download</a>
+      <a class="btn" href="${esc(mondayLink)}" target="_blank" rel="noopener">Open in monday</a>
+      <button class="btn pri" type="button" id="pvClose">Close</button></div>
+    <div class="pvmsg mute" id="pvMsg">Loading the PDF…</div></div>`;
+  document.body.appendChild(w);
+  $("#pvClose", w).onclick = closePdf;
+  w.addEventListener("click", (e) => { if (e.target === w) closePdf(); });
+  document.addEventListener("keydown", function esc1(e) { if (e.key === "Escape") { closePdf(); document.removeEventListener("keydown", esc1); } });
+  try {
+    const r = await fetch(asset.public_url);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const blob = new Blob([await r.arrayBuffer()], { type: "application/pdf" });
+    pdfUrl = URL.createObjectURL(blob);
+    const f = document.createElement("iframe");
+    f.title = "Proposal PDF";
+    f.src = pdfUrl;
+    $("#pvMsg", w).replaceWith(f);
+  } catch (e) {
+    $("#pvMsg", w).innerHTML = "The browser couldn't show the PDF here. Use <b>Download</b> to open it, or open the item in monday.";
+  }
+}
+
+async function viewLatest() {
+  if (!S.current) return;
+  say("Looking for the latest proposal…");
+  try {
+    const ids = await docAssetIds(S.current.id);
+    if (!ids.length) { say("This project has no proposal PDF yet. Use Regenerate proposal to make one."); return; }
+    const a = await assetInfo(ids[ids.length - 1]);
+    say("");
+    await showPdf(a, "Latest proposal");
+  } catch (e) {
+    say(errText(e), true);
+  }
+}
+
+async function regenerate() {
+  if (!S.current) return;
+  if (Object.keys(S.edits).length) {
+    say("Saving your changes first…");
+    await save();
+    if (Object.keys(S.edits).length) return; // save failed; message already shown
+  }
+  const id = S.current.id;
+  const rev = Number(val(REV_COL).text) || 0;
+  const proj = val("short_text436da0pu").text || S.current.name;
+  if (!confirm(`Regenerate the proposal for ${proj}?\n\nDocuGen will build a new PDF from the current prices, and rev # goes from ${rev} to ${rev + 1}.`)) return;
+
+  const btn = $("#regen");
+  btn.disabled = true;
+  try {
+    const before = new Set(await docAssetIds(id));
+    const orig = val(STATUS_COL).text;
+    say("Starting DocuGen…");
+    if (orig === GEN_STATUS) await saveColumns(id, { [STATUS_COL]: { label: STEP_STATUS } });
+    await saveColumns(id, { [STATUS_COL]: { label: GEN_STATUS }, [REV_COL]: String(rev + 1) });
+    try {
+      await postUpdate(id, `<p><b>Proposal regenerated from IRT Auto-Pricing</b> (rev # ${rev + 1})</p>`);
+    } catch (e) { /* the change log is a nice-to-have */ }
+
+    // Wait for DocuGen to add the new PDF (usually well under a minute).
+    let found = null;
+    const started = Date.now();
+    while (Date.now() - started < 150000) {
+      await sleep(4000);
+      say(`Waiting for DocuGen to build the PDF… ${Math.round((Date.now() - started) / 1000)}s`);
+      const ids = await docAssetIds(id);
+      const fresh = ids.filter((x) => !before.has(x));
+      if (fresh.length) { found = fresh[fresh.length - 1]; break; }
+    }
+    // Put Status back if it was something other than Ready to Do (or blank).
+    if (orig && orig !== GEN_STATUS) {
+      try { await saveColumns(id, { [STATUS_COL]: { label: orig } }); } catch (e) { /* leave as is */ }
+    }
+    S.current = await loadProject(id, S.cols, [...pricingIds(), ...detailIds()]);
+    render();
+    if (!found) {
+      say("DocuGen hasn't added the PDF yet. Give it a minute, then press View latest proposal.", true);
+      return;
+    }
+    say(`Proposal regenerated (rev # ${rev + 1}). Review it below before sending.`);
+    await showPdf(await assetInfo(found), `Proposal, rev # ${rev + 1}`);
+  } catch (e) {
+    say("Couldn't regenerate the proposal. " + errText(e), true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 function discard() {
   S.edits = {};
   say("");
@@ -924,6 +1072,8 @@ async function start() {
   $("#refreshList").addEventListener("click", refreshList);
   $("#save").addEventListener("click", save);
   $("#discard").addEventListener("click", discard);
+  $("#regen").addEventListener("click", regenerate);
+  $("#viewPdf").addEventListener("click", viewLatest);
   document.addEventListener("input", onEdit);
   document.addEventListener("change", onEdit);
   $("#resetToken").addEventListener("click", (e) => {
