@@ -171,7 +171,7 @@ def main():
         page.route("https://fonts.googleapis.com/**", lambda r: r.fulfill(status=200, body=""))
         page.add_init_script("localStorage.setItem('irt.monday.token','test-token')")
 
-        page.goto(PAGE + "#pricing=1001")
+        page.goto(PAGE + "#review=1001")
         page.wait_for_selector(".card .big")
         assert page.inner_text(".card .big") == "$8,852", page.inner_text(".card .big")
         assert "Tax Rate is blank" in page.inner_text(".banner.warn")
@@ -192,17 +192,21 @@ def main():
         assert "was $8,852" in page.inner_text(".card")
         shot(page, "2-after-save")
 
-        # The project header stays at the top while scrolling.
-        page.mouse.wheel(0, 1500)
-        page.wait_for_timeout(200)
+        # Details and pricing sit side by side and scroll separately; the header stays put.
+        page.mouse.move(900, 600)
+        page.mouse.wheel(0, 3000)   # page scrolls the brand header away, then the pricing column
+        page.wait_for_timeout(300)
+        page.mouse.wheel(0, 3000)
+        page.wait_for_timeout(300)
+        pr = page.eval_on_selector("#colPricing", "e => e.scrollTop")
+        de = page.eval_on_selector("#colDetails", "e => e.scrollTop")
         top = page.eval_on_selector("#head .cards", "e => e.getBoundingClientRect().top")
-        assert 0 <= top < 200, top
+        assert pr > 0 and de == 0, (pr, de)
+        assert 0 <= top < 250, top
         if SHOTS:
-            page.screenshot(path=str(SHOTS / "2b-scrolled.png"))
-        page.mouse.wheel(0, -3000)
+            page.screenshot(path=str(SHOTS / "2b-split-scrolled.png"))
 
         # Details tab: change a status and a date.
-        page.click("#tab-details")
         page.select_option('select[data-col="single_selectgsa9ht1"]', "Renovation")
         page.fill('input[data-col="datescch7fn8"]', "2027-05-01")
         page.uncheck('[data-col="multi_selectlzklrpij"] input[value="CCTV"]')
@@ -233,7 +237,7 @@ def main():
 
         # Phone width.
         page.set_viewport_size({"width": 390, "height": 844})
-        page.click("#tab-pricing")
+        page.click("#tab-review")
         shot(page, "5-phone")
 
         assert not errors, errors

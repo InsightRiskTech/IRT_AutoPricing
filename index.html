@@ -50,11 +50,25 @@ input.changed,select.changed,textarea.changed{background:var(--chg);border-color
 .picker .s{flex:0 1 220px}
 
 /* project header: picker, name, price cards and facts stay at the top while scrolling */
-#stick{position:sticky;top:0;z-index:4;background:var(--bg);margin:0 calc(-1 * max(4vw,16px));padding:0 max(4vw,16px) 10px;border-bottom:1px solid var(--line);box-shadow:0 6px 12px -10px rgba(0,0,0,.25)}
-#stick .picker{padding-top:10px}
+#stick{background:var(--bg);padding-bottom:10px;border-bottom:1px solid var(--line)}
+#stick .picker{padding-top:4px}
 #head h2{margin:6px 0 8px}
 #head .facts{margin:10px 0 0}
-@media(max-width:800px),(max-height:700px){#stick{position:static;box-shadow:none;border-bottom:0}}
+
+/* Review: details on the left, pricing on the right. On wide screens the review area fills the
+   window once the brand header scrolls away, and each column scrolls on its own. */
+.split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;padding-top:4px}
+.col{min-height:0}
+.colh{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);font-family:Roboto,sans-serif;font-weight:500;margin:12px 0 8px}
+#pricing > h2:first-child{margin-top:8px}
+@media(min-width:801px){#details .field{grid-template-columns:minmax(120px,170px) 1fr}}
+@media (min-width:1000px) and (min-height:700px){
+  #pane-review{position:sticky;top:0;height:100vh;display:flex;flex-direction:column}
+  .split{flex:1;min-height:0}
+  .col{overflow:auto;overscroll-behavior:contain;padding:0 8px 24px 2px}
+  #pane-review .savebar{position:static;margin:0 calc(-1 * max(4vw,16px))}
+}
+@media (max-width:999px),(max-height:699px){.split{grid-template-columns:1fr}}
 
 /* status line */
 #msg{margin:10px 0;padding:10px 14px;border-radius:8px;background:var(--soft)}
@@ -99,7 +113,7 @@ td .sub{display:block;font-size:12px;color:var(--mute)}
 .multi input{width:auto;min-height:0}
 
 /* save bar */
-.savebar{position:sticky;bottom:0;display:flex;gap:10px;align-items:center;justify-content:flex-end;padding:12px max(4vw,16px);background:var(--soft);border-top:2px solid var(--teal);z-index:5}
+.savebar{position:sticky;bottom:0;margin:0 calc(-1 * max(4vw,16px));display:flex;gap:10px;align-items:center;justify-content:flex-end;padding:12px max(4vw,16px);background:var(--soft);border-top:2px solid var(--teal);z-index:5}
 .savebar .count{margin-right:auto}
 
 /* new project tab */
@@ -125,19 +139,19 @@ td .sub{display:block;font-size:12px;color:var(--mute)}
 
 <nav role="tablist" aria-label="Sections">
   <button role="tab" id="tab-new" aria-controls="pane-new" aria-selected="false" data-tab="new">New Project</button>
-  <button role="tab" id="tab-pricing" aria-controls="pane-pricing" aria-selected="true" data-tab="pricing">Pricing</button>
-  <button role="tab" id="tab-details" aria-controls="pane-details" aria-selected="false" data-tab="details">Project Details</button>
+  <button role="tab" id="tab-review" aria-controls="pane-review" aria-selected="true" data-tab="review">Review</button>
 </nav>
 
 <main class="band">
-  <div id="msg" hidden role="status"></div>
 
   <section id="pane-new" role="tabpanel" aria-labelledby="tab-new" hidden>
-    <p class="mute">This is the same monday form customers use. Each submission adds a project to the Auto-Quoter. After you submit, press <b>Refresh list</b> on the Pricing tab to find it.</p>
+    <p class="mute">This is the same monday form customers use. Each submission adds a project to the Auto-Quoter. After you submit, press <b>Refresh list</b> on the Review tab to find it.</p>
     <div class="formwrap"><iframe id="formFrame" title="IoT Loss Prevention Technology Auto Quoter form" loading="lazy"></iframe></div>
   </section>
 
+  <section id="pane-review" role="tabpanel" aria-labelledby="tab-review">
   <div id="stick">
+  <div id="msg" hidden role="status"></div>
   <div id="pickerWrap" class="picker">
     <label class="s">Search projects<input type="search" id="search" placeholder="Name, email or ID" autocomplete="off"></label>
     <label class="grow">Project<select id="project"><option value="">Loading projects…</option></select></label>
@@ -147,20 +161,24 @@ td .sub{display:block;font-size:12px;color:var(--mute)}
   <div id="head"></div>
   </div>
 
-  <section id="pane-pricing" role="tabpanel" aria-labelledby="tab-pricing">
-    <div id="pricing"></div>
-  </section>
+  <div class="split">
+    <div class="col" id="colDetails" tabindex="0" aria-label="Project details">
+      <h2 class="colh">Project details</h2>
+      <div id="details"></div>
+    </div>
+    <div class="col" id="colPricing" tabindex="0" aria-label="Pricing">
+      <h2 class="colh">Pricing</h2>
+      <div id="pricing"></div>
+    </div>
+  </div>
 
-  <section id="pane-details" role="tabpanel" aria-labelledby="tab-details" hidden>
-    <div id="details"></div>
+  <div class="savebar" id="savebar" hidden>
+    <span class="count" id="saveCount"></span>
+    <button class="btn" id="discard" type="button">Discard changes</button>
+    <button class="btn pri" id="save" type="button">Save to monday</button>
+  </div>
   </section>
 </main>
-
-<div class="savebar" id="savebar" hidden>
-  <span class="count" id="saveCount"></span>
-  <button class="btn" id="discard" type="button">Discard changes</button>
-  <button class="btn pri" id="save" type="button">Save to monday</button>
-</div>
 
 <p class="mute" style="text-align:center;font-size:12px;margin:24px 0">
   <a href="#" id="resetToken">Change monday token</a>
@@ -482,7 +500,7 @@ const S = {
   current: null,      // loaded project { id, name, values }
   before: null,       // totals before the last save, for "was $X"
   edits: {},          // colId -> { edit, value }
-  tab: "pricing",
+  tab: "review",
   loading: false,
 };
 
@@ -577,9 +595,7 @@ function setTab(tab) {
   S.tab = tab;
   for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
   $("#pane-new").hidden = tab !== "new";
-  $("#pane-pricing").hidden = tab !== "pricing";
-  $("#pane-details").hidden = tab !== "details";
-  $("#stick").hidden = tab === "new";
+  $("#pane-review").hidden = tab !== "review";
   if (tab === "new" && !$("#formFrame").src) $("#formFrame").src = FORM_URL;
   updateSaveBar();
   writeHash();
@@ -917,8 +933,9 @@ async function start() {
   });
   window.addEventListener("beforeunload", (e) => { if (Object.keys(S.edits).length) { e.preventDefault(); e.returnValue = ""; } });
 
-  const m = location.hash.match(/^#(new|pricing|details)(?:=(\d+))?/);
-  setTab(m ? m[1] : "pricing");
+  // Old #pricing= and #details= links still open the Review tab.
+  const m = location.hash.match(/^#(new|review|pricing|details)(?:=(\d+))?/);
+  setTab(m && m[1] === "new" ? "new" : "review");
   render();
 
   if (!token) await askToken();
