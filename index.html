@@ -127,6 +127,10 @@ td .sub{display:block;font-size:12px;color:var(--mute)}
 #pdfBox .pvh h2{margin:0;font-size:18px;margin-right:auto}
 #pdfBox iframe{flex:1;border:0;width:100%;background:#525659;border-radius:0 0 12px 12px}
 #pdfBox .pvmsg{padding:24px}
+#pdfBox .pvsmall{height:auto;width:min(620px,100%)}
+#pdfBox .pvbody{padding:6px 18px 18px}
+#pdfBox .pvbody p{margin:10px 0}
+#pdfBox .pvrow{display:flex;flex-wrap:wrap;gap:8px}
 #pdfBox .sendnote{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--soft);border-radius:8px;padding:8px 12px;font-size:14px}
 #pdfBox .sendnote span{margin-right:auto}
 .btn.gen{border-color:var(--blue)}
@@ -938,7 +942,6 @@ const STATUS_COL = "color_mm8jsdva";
 const GEN_STATUS = "Ready to Do";
 const STEP_STATUS = "In Progress";   // used for a moment when Status is already "Ready to Do"
 const REV_COL = "numeric_mm9qf7dn";
-let pdfUrl = null;
 let me = null;   // the signed-in monday user, for the "sent" note
 
 function submitterEmail() {
@@ -946,40 +949,25 @@ function submitterEmail() {
   return e && /@/.test(e) ? String(e).trim() : "";
 }
 
-function pdfFileName(rev) {
-  const proj = (val("short_text436da0pu").text || S.current.name || "Project").replace(/[^\p{L}\p{N} ._-]+/gu, "").trim();
-  return `Insight Risk Proposal - ${proj}${rev != null ? " v" + rev : ""}.pdf`;
-}
-
-// Save the PDF, open an Outlook draft to the submitter, then offer "Mark as sent".
+// Open an Outlook draft to the submitter, then offer "Mark as sent".
 function emailSubmitter(asset, rev, w) {
   const to = submitterEmail();
   const proj = val("short_text436da0pu").text || "your project";
   const first = String(S.current.name || "").trim().split(/\s+/)[0] || "there";
-  const file = pdfFileName(rev);
   const subject = `Updated proposal: ${proj}${rev != null ? " (version " + rev + ")" : ""}`;
   const body = `Hi ${first},\n\nAttached is the updated Insight Risk proposal for ${proj}. Let me know if you have any questions.\n\nThanks,`;
 
-  // 1. Save the PDF so it can be attached.
-  const a = document.createElement("a");
-  a.href = pdfUrl || asset.public_url;
-  if (pdfUrl) a.download = file;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-
-  // 2. Open the draft. Outlook on the web by default; the note offers the desktop mail app instead.
+  // Outlook on the web by default; the note offers the desktop mail app instead.
   const q = (k, v) => `${k}=${encodeURIComponent(v)}`;
   const web = `https://outlook.office.com/mail/deeplink/compose?${q("to", to)}&${q("subject", subject)}&${q("body", body)}`;
   const mailto = `mailto:${encodeURIComponent(to)}?${q("subject", subject)}&${q("body", body)}`;
   window.open(web, "_blank", "noopener");
 
-  // 3. Reminder to attach, plus a way to log that it went out.
   const old = $(".sendnote", w);
   if (old) old.remove();
   const n = document.createElement("div");
   n.className = "sendnote";
-  n.innerHTML = `<span>Draft opened for <b>${esc(to)}</b>. Attach <b>${esc(pdfUrl ? file : asset.name || "the PDF")}</b> from your Downloads, then send.
+  n.innerHTML = `<span>Draft opened for <b>${esc(to)}</b>. Attach <b>${esc(asset.name || "the PDF")}</b> from your Downloads (use <b>Open PDF</b> if you haven't yet), then send.
       <a href="${esc(mailto)}">Use desktop mail app instead</a></span>
     <button class="btn" type="button" id="pvSent">Mark as sent</button>`;
   $(".pvh", w).appendChild(n);
@@ -1012,48 +1000,35 @@ async function assetInfo(assetId) {
 function closePdf() {
   const b = $("#pdfBox");
   if (b) b.remove();
-  if (pdfUrl) { URL.revokeObjectURL(pdfUrl); pdfUrl = null; }
 }
 
-// Show a PDF in a window over the page. The monday file link is a download link,
-// so the page loads the file itself and shows it; if the browser blocks that,
-// it offers the download and the monday item instead.
+// monday's file storage won't let other sites load its PDFs, so the page can't
+// show the proposal itself. This panel opens it in the browser's own PDF viewer
+// (or the monday item, which previews files) and handles the send.
 async function showPdf(asset, heading, rev) {
   closePdf();
   const w = document.createElement("div");
   w.id = "pdfBox";
   const when = asset.created_at ? new Date(asset.created_at).toLocaleString() : "";
   const mondayLink = `https://${ACCOUNT}.monday.com/boards/${BOARD_ID}/pulses/${S.current.id}`;
-  w.innerHTML = `<div class="pv" role="dialog" aria-modal="true" aria-labelledby="pvH">
+  const to = submitterEmail();
+  w.innerHTML = `<div class="pv pvsmall" role="dialog" aria-modal="true" aria-labelledby="pvH">
     <div class="pvh"><h2 id="pvH">${esc(heading)} <span class="mute" style="font-size:13px;font-weight:400">${esc(asset.name || "")}${when ? " · " + esc(when) : ""}</span></h2>
-      ${submitterEmail() ? `<button class="btn pri" type="button" id="pvEmail" title="Saves the PDF and opens an Outlook draft to ${esc(submitterEmail())}">Email submitter</button>` : ""}
-      <a class="btn" href="${esc(asset.public_url)}" target="_blank" rel="noopener" id="pvDl">Download</a>
-      <a class="btn" href="${esc(mondayLink)}" target="_blank" rel="noopener">Open in monday</a>
-      <button class="btn pri" type="button" id="pvClose">Close</button></div>
-    <div class="pvmsg mute" id="pvMsg">Loading the PDF…</div></div>`;
+      <button class="btn" type="button" id="pvClose">Close</button></div>
+    <div class="pvbody">
+      <p><b>1. Review.</b> Open the PDF and check it before it goes out.</p>
+      <p class="pvrow"><a class="btn pri" href="${esc(asset.public_url)}" target="_blank" rel="noopener" id="pvOpen">Open PDF</a>
+        <a class="btn" href="${esc(mondayLink)}" target="_blank" rel="noopener">Open in monday</a></p>
+      <p class="mute" style="font-size:13px">Open PDF downloads the file; open it from your browser's downloads. The link works for an hour.</p>
+      <p><b>2. Send.</b> ${to ? `Opens an Outlook draft to <b>${esc(to)}</b>; attach the PDF and send.` : "This project has no submitter email. Add one on the left to send from here."}</p>
+      ${to ? `<p class="pvrow"><button class="btn pri" type="button" id="pvEmail">Email submitter</button></p>` : ""}
+    </div></div>`;
   document.body.appendChild(w);
   $("#pvClose", w).onclick = closePdf;
   const em = $("#pvEmail", w);
   if (em) em.onclick = () => emailSubmitter(asset, rev, w);
   w.addEventListener("click", (e) => { if (e.target === w) closePdf(); });
   document.addEventListener("keydown", function esc1(e) { if (e.key === "Escape") { closePdf(); document.removeEventListener("keydown", esc1); } });
-  try {
-    const r = await fetch(asset.public_url);
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    const blob = new Blob([await r.arrayBuffer()], { type: "application/pdf" });
-    pdfUrl = URL.createObjectURL(blob);
-    // Download gets a proper file name once the page has the file.
-    const dl = $("#pvDl", w);
-    dl.href = pdfUrl;
-    dl.download = pdfFileName(rev);
-    dl.removeAttribute("target");
-    const f = document.createElement("iframe");
-    f.title = "Proposal PDF";
-    f.src = pdfUrl;
-    $("#pvMsg", w).replaceWith(f);
-  } catch (e) {
-    $("#pvMsg", w).innerHTML = "The browser couldn't show the PDF here. Use <b>Download</b> to open it, or open the item in monday.";
-  }
 }
 
 async function viewLatest() {
@@ -1114,7 +1089,7 @@ async function regenerate() {
       say("DocuGen hasn't added the PDF yet. Give it a minute, then press View latest proposal.", true);
       return;
     }
-    say(`Proposal regenerated (version ${rev + 1}). Review it below before sending.`);
+    say(`Proposal regenerated (version ${rev + 1}). Review it before sending.`);
     await showPdf(await assetInfo(found), `Proposal, version ${rev + 1}`, rev + 1);
   } catch (e) {
     say("Couldn't regenerate the proposal. " + errText(e), true);

@@ -226,20 +226,20 @@ def main():
         # and the new PDF is shown.
         n = len(calls["mutations"])
         page.click("#regen")
-        page.wait_for_selector("#pdfBox iframe", timeout=20000)
+        page.wait_for_selector("#pdfBox #pvOpen", timeout=20000)
         new = calls["mutations"][n:]
         assert new[0] == {"color_mm8jsdva": {"label": "In Progress"}}, new
         assert new[1] == {"color_mm8jsdva": {"label": "Ready to Do"}, "numeric_mm9qf7dn": "1"}, new
         assert len(new) == 2, new   # status was already Ready to Do, so nothing to restore
-        assert DOCS["1001"][-1] in page.inner_text("#pdfBox") or "version 1" in page.inner_text("#pdfBox")
+        assert "version 1" in page.inner_text("#pdfBox")
+        assert page.get_attribute("#pvOpen", "href") == S3.format(DOCS["1001"][-1])
         assert "Proposal regenerated" in calls["updates"][-1]
         shot(page, "2c-proposal")
 
         # Email submitter: saves the PDF with a clear name, opens an Outlook draft, then logs the send.
         page.context.route("https://outlook.office.com/**", lambda r: r.fulfill(status=200, body="outlook"))
-        with page.expect_download() as dl, page.context.expect_page() as pop:
+        with page.context.expect_page() as pop:
             page.click("#pvEmail")
-        assert dl.value.suggested_filename == "Insight Risk Proposal - Example Tower v1.pdf", dl.value.suggested_filename
         draft = pop.value.url
         assert "to=pm%40zurich.com" in draft and "Updated%20proposal%3A%20Example%20Tower%20(version%201)" in draft, draft
         assert "Hi%20Pat" in draft, draft
@@ -251,8 +251,8 @@ def main():
         shot(page, "2d-sent")
         page.click("#pvClose")
         page.click("#viewPdf")
-        page.wait_for_selector("#pdfBox iframe")
-        assert "Latest proposal" in page.inner_text("#pdfBox")
+        page.wait_for_selector("#pdfBox #pvOpen")
+        assert "Latest proposal, version 1" in page.inner_text("#pdfBox")
         page.keyboard.press("Escape")
         page.wait_for_selector("#pdfBox", state="detached")
 
