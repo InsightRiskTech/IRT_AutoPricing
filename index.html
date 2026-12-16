@@ -243,15 +243,15 @@ const LAYOUT = {
     { label: "Add Site Visit", total: "formula_mm9qrhvb", mod: null },
   ],
   equipment: [
-    { label: "Leak sensors", count: "formula_mm8yawe1", mod: "numeric_mm8yr2de" },
-    { label: "Gateways", count: "formula_mm8y643y", mod: "numeric_mm8y86tn" },
-    { label: "Flow meters", count: "formula_mm8yzbnj", mod: "numeric_mm8yrck" },
-    { label: "Shutoff valves", count: "formula_mm8y31cc", mod: "numeric_mm8yxhz3" },
-    { label: "Site visits, Option 1", count: "formula_mm8z6xrm", mod: "numeric_mm8z5rak" },
-    { label: "Site visits, Options 2 and 3", count: "formula_mm9qz124", mod: "numeric_mm8z5rak", note: "Same modifier as Option 1" },
-    { label: "Heat sensors (add-on)", count: "formula_mm8ytgm9", mod: "numeric_mm8y2qh1" },
-    { label: "Intrusion sensors (add-on)", count: "formula_mm8yfzr3", mod: "numeric_mm8yapn8" },
-    { label: "Temp water lines (add-on)", count: "formula_mm8yn5sa", mod: "numeric_mm8y9hkd" },
+    { label: "Leak sensors", count: "formula_mm8yawe1", mod: "numeric_mm8yr2de", override: true },
+    { label: "Gateways", count: "formula_mm8y643y", mod: "numeric_mm8y86tn", override: true },
+    { label: "Flow meters", count: "formula_mm8yzbnj", mod: "numeric_mm8yrck", override: true },
+    { label: "Shutoff valves", count: "formula_mm8y31cc", mod: "numeric_mm8yxhz3", override: true },
+    { label: "Site visits, Option 1", count: "formula_mm8z6xrm", mod: "numeric_mm8z5rak", override: true },
+    { label: "Site visits, Options 2 and 3", count: "formula_mm9qz124", mod: "numeric_mm8z5rak", override: true, note: "Set by the Option 1 override; always one more" },
+    { label: "Heat sensors (add-on)", count: "formula_mm8ytgm9", mod: "numeric_mm8y2qh1", override: true },
+    { label: "Intrusion sensors (add-on)", count: "formula_mm8yfzr3", mod: "numeric_mm8yapn8", override: true },
+    { label: "Temp water lines (add-on)", count: "formula_mm8yn5sa", mod: "numeric_mm8y9hkd", override: true },
     { label: "Occupancy baseline (sensors per floor)", count: "formula_mm8y9h2s", mod: "numeric_mm9ehnsk" },
     { label: "Sensor deploy months", count: "formula_mm9vd03y", mod: "numeric_mm9v6hsz", modLabel: "days", note: "Deploy days also move valve months and both deploy dates" },
     { label: "Valve deploy months", count: "formula_mm9v583e", mod: null, note: "Set by the deploy days above" },
@@ -262,7 +262,6 @@ const LAYOUT = {
     { label: "Software and service markup", id: "numeric_mm9p3vs1", unit: "%" },
     { label: "Shipping per box", id: "numeric_mm9p8yrj", unit: "$" },
     { label: "Site visit cost per visit", id: "numeric_mm9p1dx9", unit: "$" },
-    { label: "Gateway coverage (sq ft)", id: "numeric_mm9vc5qm", unit: "", placeholder: "25000 if blank" },
     { label: "Extension monitoring per month", id: "numeric_mm9wqbcp", unit: "$", placeholder: "292 if blank" },
     { label: "Extension hardware rate", id: "numeric_mm9wxybs", unit: "%", placeholder: "2.5 if blank" },
   ],
@@ -850,7 +849,7 @@ function renderPricing() {
   const equip = LAYOUT.equipment.map((e) => `
     <tr><td>${esc(e.label)}${e.note ? `<span class="sub">${esc(e.note)}</span>` : ""}</td>
       <td class="num">${plain(val(e.count).text)}</td>
-      <td class="in">${e.mod ? numInput(e.mod, { label: e.label + " modifier" }) : `<span class="mute">—</span>`}</td></tr>`).join("");
+      <td class="in">${e.mod ? numInput(e.mod, { label: e.label + (e.override ? " override" : " adjustment"), placeholder: e.override ? "formula" : "" }) : `<span class="mute">—</span>`}${e.mod ? `<span class="sub">${e.override ? "sets the count" : "adds or subtracts"}</span>` : ""}</td></tr>`).join("");
 
   const rates = LAYOUT.rates.map((r) => `
     <label>${esc(r.label)}<span class="unit">${r.unit === "$" ? "<span>$</span>" : ""}${numInput(r.id, { label: r.label, placeholder: r.placeholder })}${r.unit === "%" ? "<span>%</span>" : ""}</span></label>`).join("");
@@ -861,8 +860,8 @@ function renderPricing() {
     <table><thead><tr><th>Add-on</th><th class="num">Price</th><th>Modifier ($)</th></tr></thead><tbody>${addOns}</tbody></table>
 
     <h2>Equipment and counts</h2>
-    <p class="mute" style="margin:-4px 0 8px">The count already includes its modifier. Change the modifier to raise or lower the count.</p>
-    <table><thead><tr><th>Item</th><th class="num">Count</th><th>Modifier (+/−)</th></tr></thead><tbody>${equip}</tbody></table>
+    <p class="mute" style="margin:-4px 0 8px">Device counts: type the count you want and it replaces the formula. Leave blank (or 0) to use the formula; enter -1 for zero. Occupancy and deploy days still add or subtract.</p>
+    <table><thead><tr><th>Item</th><th class="num">Count</th><th>Override / adjust</th></tr></thead><tbody>${equip}</tbody></table>
 
     <h2>Rates</h2>
     <p class="mute" style="margin:-4px 0 8px">The public form never fills these in. Set them per project.</p>
