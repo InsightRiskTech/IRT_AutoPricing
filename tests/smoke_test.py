@@ -81,8 +81,8 @@ P1 = {
     "formula_mm8yn5sa": "1", "formula_mm8y9h2s": "2", "formula_mm9vd03y": "11", "formula_mm9v583e": "15",
     "formula_mm8yx6wm": "Medium", "formula_mm8y88h8": "18000", "formula_mm9p792q": "5",
     "formula_mm9whw0t": "Jul 26, 2027", "formula_mm9wtn2y": "Mar 9, 2027",
-    "formula_mm9mtz7y": "Tax Rate is blank. ",
-    "formula_mm9y6fyk": "5% discount applied for Zurich (pm@zurich.com). ",
+    "formula_mm9mtz7y": "MULTIPLE BUILDINGS of different sizes, shapes or types: requires additional review. Tax Rate is blank. ",
+    "formula_mm9y6fyk": "Zero count: valves; check this is intended. 5% discount applied for Zurich (pm.x@zurich.com). Extension hardware share at default 2.5%. Modifiers: Sensors set to 15; Gateways set to 2; ",
 }
 ITEMS = {
     "1001": {"name": "Pat Example", "created_at": "2026-12-10T15:00:00Z", "values": P1},
@@ -195,8 +195,22 @@ def main():
         page.goto(PAGE + "#review=1001")
         page.wait_for_selector(".card .big")
         assert page.inner_text(".card .big") == "$8,852", page.inner_text(".card .big")
-        assert "Tax Rate is blank" in page.inner_text("#head .banner.warn")
-        assert "5% discount applied for Zurich" in page.inner_text("#head .banner.note")
+        assert "2 warnings" in page.inner_text("#head .pop.w .badge"), page.inner_text("#head .pop.w .badge")
+        assert "4 notes to review" in page.inner_text("#head .pop.n .badge"), page.inner_text("#head .pop.n .badge")
+        assert not page.is_visible("#head .pop.w .panel")
+        page.hover("#head .pop.w .badge")
+        assert page.is_visible("#head .pop.w .panel")
+        assert page.locator("#head .pop.w .panel li").count() == 2
+        shot(page, "1b-warnings-popup")
+        page.mouse.move(5, 5)
+        page.click("#head .pop.n .badge")
+        assert page.is_visible("#head .pop.n .panel")
+        items = page.locator("#head .pop.n .panel li").all_inner_texts()
+        assert items[1] == "5% discount applied for Zurich (pm.x@zurich.com).", items
+        assert items[3] == "Modifiers: Sensors set to 15; Gateways set to 2", items
+        page.keyboard.press("Escape")
+        page.mouse.move(5, 5)
+        assert not page.is_visible("#head .pop.n .panel")
         page.wait_for_selector("#verChip:has-text('PDF')")
         assert "Version 1" in page.inner_text("#verChip"), page.inner_text("#verChip")
         assert page.inner_text("#head .stage") == "New - Not Sent"

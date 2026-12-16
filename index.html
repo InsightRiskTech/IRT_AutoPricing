@@ -58,6 +58,22 @@ input.changed,select.changed,textarea.changed{background:var(--chg);border-color
 #head .ver{display:inline-block;margin-left:8px;padding:2px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line);font:500 13px/1.6 Roboto,sans-serif;color:var(--ink);vertical-align:middle}
 .headnotes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:10px;align-items:start}
 .headnotes .banner{margin:0 0 6px;padding:7px 12px;font-size:14px}
+/* warnings / notes badges with hover popups */
+.badges{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pop{position:relative;display:inline-block}
+.badge{display:inline-flex;align-items:center;gap:8px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:4px 14px 4px 5px;min-height:38px;font:600 14px/1.2 Roboto,sans-serif;cursor:pointer}
+.badge .dot{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 6px;border-radius:999px;font:700 14px/1 Roboto,sans-serif;color:#fff;background:var(--mute)}
+.pop.w.has .badge{border-color:var(--hot);color:var(--hot);background:var(--hotbg)}
+.pop.w.has .badge .dot{background:var(--hot)}
+.pop.n.has .badge{border-color:var(--teal)}
+.pop.n.has .badge .dot{background:var(--teal)}
+.pop.none .badge{color:var(--mute);cursor:default}
+.pop .panel{display:none;position:absolute;z-index:60;top:calc(100% + 6px);left:0;width:min(460px,86vw);max-height:60vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:10px 14px 12px;font-size:14px;color:var(--ink);text-align:left}
+.pop .panel h4{margin:0 0 6px;font:600 13px/1.4 Roboto,sans-serif;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+.pop .panel ol{margin:0;padding-left:20px}
+.pop .panel li{margin:4px 0}
+.pop.w .panel li::marker{color:var(--hot);font-weight:700}
+.pop.has:hover .panel,.pop.has:focus-within .panel,.pop.open .panel{display:block}
 .headnotes .ok{color:var(--mute);font-size:13px;padding:4px 0}
 .headnotes label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
 .headnotes textarea{min-height:62px;max-height:140px;font-size:14px}
@@ -313,7 +329,7 @@ const LAYOUT = {
       { label: "Plans and schedules", id: "filepdghdkcy", note: "monday column is titled \"Insurance Requirements\"" },
     ]},
   ],
-  list: ["short_text436da0pu", "emailogysr7qp", "formula_mm8yx6wm", "color_mm9yhv48"],
+  list: ["short_text436da0pu", "emailogysr7qp", "formula_mm8yx6wm", "color_mm9yhv48", "formula_mm9mtz7y"],
   stage: "color_mm9yhv48",        // Stage: New - Not Sent, New - Sent, Reviewed - Sent, Added to Accounts, Archived
   template: "formula_mm9yx0nk",   // c_DocuGen Template (by submitter domain)
 };
@@ -657,7 +673,8 @@ function fillPicker() {
     const size = p.values.formula_mm8yx6wm && p.values.formula_mm8yx6wm.text;
     const date = (p.createdAt || "").slice(0, 10);
     const st = p.values[LAYOUT.stage] && p.values[LAYOUT.stage].text;
-    return `<option value="${esc(p.id)}"${p.id === cur ? " selected" : ""}>${esc(proj)} · ${esc(p.name)}${size ? " · " + esc(size) : ""}${st ? " · " + esc(st) : ""} · ${esc(date)}</option>`;
+    const nw = noteItems(p.values[LAYOUT.warnings] && p.values[LAYOUT.warnings].text).length;
+    return `<option value="${esc(p.id)}"${p.id === cur ? " selected" : ""}>${nw ? "⚠ " + nw + " · " : ""}${esc(proj)} · ${esc(p.name)}${size ? " · " + esc(size) : ""}${st ? " · " + esc(st) : ""} · ${esc(date)}</option>`;
   }).join("");
 }
 
@@ -790,18 +807,53 @@ function versionChip() {
   return `<span class="ver" id="verChip" title="ver # on monday, and when the latest proposal PDF was made">Version ${esc(v || "—")}${esc(pdf)}</span>`;
 }
 
-// Warnings, pricing notes and the team's internal notes, pinned under the prices.
+// Split a c_Warnings / c_Pricing Notes value into one entry per sentence.
+function noteItems(text) {
+  return String(text || "").trim()
+    .split(/(?<=\.)\s+(?=[A-Z0-9$])/)
+    .map((t) => t.trim().replace(/[;,]\s*$/, ""))
+    .filter(Boolean);
+}
+
+// "3 warnings" / "7 notes" badge; hover, focus or tap shows the full list.
+function noteBadge(kind, items) {
+  const isW = kind === "w";
+  const n = items.length;
+  const word = isW ? (n === 1 ? "warning" : "warnings") : (n === 1 ? "note to review" : "notes to review");
+  const label = n ? `${n} ${word}` : (isW ? "No warnings" : "No notes");
+  const pid = "pop" + kind;
+  return `<span class="pop ${kind} ${n ? "has" : "none"}">
+    <button type="button" class="badge" ${n ? `aria-expanded="false" aria-controls="${pid}"` : "disabled"} title="${n ? "Hover or click to see them" : ""}">
+      <span class="dot" aria-hidden="true">${n}</span>${esc(label)}</button>
+    ${n ? `<div class="panel" id="${pid}" role="dialog" aria-label="${esc(isW ? "Warnings" : "Pricing notes")}">
+      <h4>${isW ? "⚠ Warnings" : "Pricing notes"}</h4>
+      <ol>${items.map((t) => `<li>${esc(t)}</li>`).join("")}</ol></div>` : ""}
+  </span>`;
+}
+
+// Tap/click toggles a badge's popup (for touch screens); click outside or Escape closes.
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".pop.has .badge");
+  for (const p of document.querySelectorAll(".pop.open")) {
+    if (!b || p !== b.parentElement) { p.classList.remove("open"); const x = p.querySelector(".badge"); if (x) x.setAttribute("aria-expanded", "false"); }
+  }
+  if (b) { const p = b.parentElement; const on = p.classList.toggle("open"); b.setAttribute("aria-expanded", String(on)); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest(".pop")) document.activeElement.blur();
+  for (const p of document.querySelectorAll(".pop.open")) { p.classList.remove("open"); const x = p.querySelector(".badge"); if (x) x.setAttribute("aria-expanded", "false"); }
+});
+
+// Warnings and pricing notes badges, plus the team's internal notes, pinned under the prices.
 function headNotes() {
-  const w = val(LAYOUT.warnings).text.trim();
-  const n = val(LAYOUT.notes).text.trim();
+  const w = noteItems(val(LAYOUT.warnings).text);
+  const n = noteItems(val(LAYOUT.notes).text);
   const id = LAYOUT.internalNotes;
   const edited = id in S.edits;
   const v = edited ? S.edits[id].value : val(id).raw;
   return `<div class="headnotes">
-    <div>
-      ${w ? `<div class="banner warn" role="alert">⚠ ${esc(w)}</div>` : `<div class="ok">No warnings.</div>`}
-      ${n ? `<div class="banner note">${esc(n)}</div>` : ""}
-    </div>
+    <div class="badges">${noteBadge("w", w)}${noteBadge("n", n)}</div>
     <label>Internal notes (team only; what we changed and why)
       <textarea data-col="${id}" data-edit="longtext" class="${edited ? "changed" : ""}" placeholder="e.g. Added 4 sensors for the rooftop mechanical room per GC walk-through">${esc(v)}</textarea></label>
   </div>`;
