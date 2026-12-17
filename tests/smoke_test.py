@@ -142,7 +142,7 @@ def answer(body):
         for k, x in vals.items():
             item[k] = x if isinstance(x, str) else (x or {}).get("label") or (x or {}).get("date") or (x or {}).get("text") or ""
         # Pretend monday recalculated: a sensor modifier of +4 adds $600 to every option.
-        if "text_mma48vgn" in vals:
+        if "numeric_mma4xm7s" in vals:
             for k in ("formula_mm8ysr9a", "formula_mm8yh79w", "formula_mm8yca57"):
                 item[k] = str(int(item[k]) + 600)
             item["formula_mm8yawe1"] = "32"
@@ -226,14 +226,14 @@ def main():
         shot(page, "1-pricing")
 
         # Edit the sensor modifier and the tax rate, then save.
-        page.fill('input[data-col="text_mma48vgn"]', "4")
+        page.fill('input[data-col="numeric_mma4xm7s"]', "4")
         page.fill('input[data-col="numeric_mm9mbpg3"]', "6.25")
         assert "2 unsaved changes" in page.inner_text("#saveCount")
         page.fill("#why", "GC asked for rooftop coverage")
         page.click("#save")
         page.wait_for_selector("text=Saved 3 changes")
         m = calls["mutations"][-1]
-        assert m["text_mma48vgn"] == "4" and m["numeric_mm9mbpg3"] == "6.25", m
+        assert m["numeric_mma4xm7s"] == "4" and m["numeric_mm9mbpg3"] == "6.25", m
         notes = m["long_text_mm9yft5x"]["text"]
         assert notes.startswith("Dec 1: priced off schedule v2.\n") and "Tester: GC asked for rooftop coverage [Leak sensors modifier: (blank) → 4; Tax rate: (blank) → 6.25]" in notes, notes
         assert page.input_value("#why") == ""
